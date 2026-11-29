@@ -1659,6 +1659,8 @@ pub enum IndexType {
     BRIN,
     /// Bloom filter based index.
     Bloom,
+    /// Legacy SingleStore columnstore key, `USING CLUSTERED COLUMNSTORE`.
+    ClusteredColumnstore,
     /// Users may define their own index types, which would
     /// not be covered by the above variants.
     Custom(Ident),
@@ -1674,6 +1676,7 @@ impl fmt::Display for IndexType {
             Self::SPGiST => write!(f, "SPGIST"),
             Self::BRIN => write!(f, "BRIN"),
             Self::Bloom => write!(f, "BLOOM"),
+            Self::ClusteredColumnstore => write!(f, "CLUSTERED COLUMNSTORE"),
             Self::Custom(name) => write!(f, "{name}"),
         }
     }
@@ -1694,6 +1697,15 @@ pub enum IndexOption {
     Using(IndexType),
     /// `COMMENT 'string'`: Specifies a comment for the index.
     Comment(String),
+    /// `WITH (<name> = <value>, ...)`: columnstore options of a SingleStore key.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    With(Vec<SqlOption>),
+    /// `UNENFORCED [RELY | NORELY]`: a SingleStore unique key that is not checked.
+    /// `Some(true)` is `RELY`, `Some(false)` is `NORELY`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    Unenforced(Option<bool>),
 }
 
 impl fmt::Display for IndexOption {
@@ -1701,6 +1713,12 @@ impl fmt::Display for IndexOption {
         match self {
             Self::Using(index_type) => write!(f, "USING {index_type}"),
             Self::Comment(s) => write!(f, "COMMENT '{}'", escape_single_quote_string(s)),
+            Self::With(options) => write!(f, "WITH ({})", display_comma_separated(options)),
+            Self::Unenforced(rely) => f.write_str(match rely {
+                Some(true) => "UNENFORCED RELY",
+                Some(false) => "UNENFORCED NORELY",
+                None => "UNENFORCED",
+            }),
         }
     }
 }
@@ -3269,6 +3287,10 @@ pub struct CreateTable {
     pub transient: bool,
     /// `VOLATILE` clause
     pub volatile: bool,
+    /// `ROWSTORE` clause (SingleStore)
+    pub rowstore: bool,
+    /// `REFERENCE` clause (SingleStore)
+    pub reference: bool,
     /// `ICEBERG` clause
     pub iceberg: bool,
     /// `SNAPSHOT` clause
@@ -3447,8 +3469,10 @@ impl fmt::Display for CreateTable {
         //   `CREATE TABLE t (a INT) AS SELECT a from t2`
         write!(
             f,
-            "CREATE {or_replace}{external}{global}{multiset}{temporary}{unlogged}{transient}{volatile}{dynamic}{iceberg}{snapshot}TABLE {if_not_exists}{name}",
+            "CREATE {or_replace}{rowstore}{reference}{external}{global}{multiset}{temporary}{unlogged}{transient}{volatile}{dynamic}{iceberg}{snapshot}TABLE {if_not_exists}{name}",
             or_replace = if self.or_replace { "OR REPLACE " } else { "" },
+            rowstore = if self.rowstore { "ROWSTORE " } else { "" },
+            reference = if self.reference { "REFERENCE " } else { "" },
             external = if self.external { "EXTERNAL " } else { "" },
             snapshot = if self.snapshot { "SNAPSHOT " } else { "" },
             global = self.global

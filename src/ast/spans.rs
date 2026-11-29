@@ -613,6 +613,8 @@ impl Spanned for CreateTable {
             if_not_exists: _, // bool
             transient: _,     // bool
             volatile: _,      // bool
+            rowstore: _,      // bool, SingleStore specific
+            reference: _,     // bool, SingleStore specific
             iceberg: _,       // bool, Snowflake specific
             snapshot: _,      // bool, BigQuery specific
             name,
@@ -717,6 +719,7 @@ impl Spanned for TableConstraint {
             | TableConstraint::UniqueUsingIndex(constraint) => constraint.span(),
             TableConstraint::Exclude(constraint) => constraint.span(),
             TableConstraint::NotNull(constraint) => constraint.span(),
+            TableConstraint::SingleStoreKey(_) => Span::empty(),
         }
     }
 }

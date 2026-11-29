@@ -248,4 +248,12 @@ impl Dialect for SingleStoreDialect {
     fn supports_match_table_against(&self) -> bool {
         true
     }
+
+    fn supports_rowstore_and_reference_tables(&self) -> bool {
+        true
+    }
+
+    fn supports_columnstore_keys(&self) -> bool {
+        true
+    }
 }

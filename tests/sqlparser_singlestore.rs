@@ -17,7 +17,10 @@
 
 //! Test SQL syntax, specific to [sqlparser::dialect::SingleStoreDialect].
 
-use sqlparser::ast::{BinaryOperator, CastKind, DataType, Expr, Ident, JsonKeyAccessKind, Value};
+use sqlparser::ast::{
+    BinaryOperator, CastKind, CreateTable, DataType, Expr, Ident, IndexOption, IndexType,
+    JsonKeyAccessKind, OrderBySort, SingleStoreKey, Statement, TableConstraint, Value,
+};
 use sqlparser::dialect::{
     dialect_from_str, Dialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SingleStoreDialect,
 };
@@ -60,6 +63,9 @@ fn dialect_methods_singlestore_only() {
     assert!(d.supports_json_colon_operators());
     assert!(d.supports_vector_infix_operators());
     assert!(d.supports_match_table_against());
+    assert!(d.supports_rowstore_and_reference_tables());
+    assert!(d.supports_columnstore_keys());
+    assert!(!MySqlDialect {}.supports_columnstore_keys());
     assert!(!MySqlDialect {}.supports_match_table_against());
     assert!(!MySqlDialect {}.supports_vector_infix_operators());
     assert!(!MySqlDialect {}.supports_json_colon_operators());
@@ -713,4 +719,297 @@ fn match_table_against_errors() {
 #[test]
 fn match_table_against_not_enabled_in_mysql() {
     Parser::parse_sql(&MySqlDialect {}, "SELECT MATCH (TABLE t) AGAINST ('x')").unwrap_err();
+}
+
+fn create_table(sql: &str) -> CreateTable {
+    match singlestore().verified_stmt(sql) {
+        Statement::CreateTable(create_table) => create_table,
+        other => panic!("expected CREATE TABLE, got {other:?}"),
+    }
+}
+
+fn first_single_store_key(sql: &str) -> SingleStoreKey {
+    let create_table = create_table(sql);
+    assert!(
+        create_table.columns.iter().all(|c| c.name.value == "id"),
+        "key must not be parsed as a column: {:?}",
+        create_table.columns
+    );
+    match create_table.constraints.into_iter().next() {
+        Some(TableConstraint::SingleStoreKey(key)) => key,
+        other => panic!("expected a SingleStore key, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_create_table_storage_modifiers() {
+    let table = create_table("CREATE ROWSTORE TABLE t (id INT)");
+    assert!(table.rowstore && !table.reference && !table.temporary);
+
+    let table = create_table("CREATE REFERENCE TABLE t (id INT)");
+    assert!(!table.rowstore && table.reference);
+
+    let table = create_table("CREATE ROWSTORE REFERENCE TABLE IF NOT EXISTS t (id INT)");
+    assert!(table.rowstore && table.reference && table.if_not_exists);
+
+    let table = create_table("CREATE ROWSTORE GLOBAL TEMPORARY TABLE t (id INT)");
+    assert!(table.rowstore && table.temporary && table.global == Some(true));
+
+    let table = create_table("CREATE ROWSTORE TEMPORARY TABLE t (id INT)");
+    assert!(table.rowstore && table.temporary);
+
+    let table = create_table("CREATE TABLE t (id INT)");
+    assert!(!table.rowstore && !table.reference);
+}
+
+#[test]
+fn create_table_storage_modifier_errors() {
+    for sql in [
+        "CREATE ROWSTORE VIEW v AS SELECT 1",
+        "CREATE REFERENCE VIEW v AS SELECT 1",
+        "CREATE REFERENCE ROWSTORE TABLE t (id INT)",
+        "CREATE ROWSTORE INDEX i ON t (a)",
+        "CREATE ROWSTORE",
+        "CREATE ROWSTORE ROWSTORE TABLE t (id INT)",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    Parser::parse_sql(&MySqlDialect {}, "CREATE ROWSTORE TABLE t (id INT)").unwrap_err();
+}
+
+#[test]
+fn parse_shard_key() {
+    match first_single_store_key("CREATE TABLE t (id INT, SHARD KEY (id))") {
+        SingleStoreKey::Shard {
+            index_type,
+            columns,
+            metadata_only,
+            ..
+        } => {
+            assert_eq!(index_type, None);
+            assert_eq!(columns.len(), 1);
+            assert!(!metadata_only);
+        }
+        other => panic!("expected shard key, got {other:?}"),
+    }
+    match first_single_store_key("CREATE TABLE t (id INT, SHARD KEY ())") {
+        SingleStoreKey::Shard { columns, .. } => assert!(columns.is_empty()),
+        other => panic!("expected shard key, got {other:?}"),
+    }
+    match first_single_store_key("CREATE TABLE t (id INT, SHARD KEY USING HASH (id) METADATA_ONLY)")
+    {
+        SingleStoreKey::Shard {
+            index_type,
+            metadata_only,
+            ..
+        } => {
+            assert_eq!(index_type, Some(IndexType::Hash));
+            assert!(metadata_only);
+        }
+        other => panic!("expected shard key, got {other:?}"),
+    }
+    singlestore().one_statement_parses_to(
+        "CREATE TABLE t (id INT, a INT, SHARD KEY(id, a))",
+        "CREATE TABLE t (id INT, a INT, SHARD KEY (id, a))",
+    );
+}
+
+#[test]
+fn parse_sort_key() {
+    match first_single_store_key("CREATE TABLE t (id INT, SORT KEY (id))") {
+        SingleStoreKey::Sort { columns, .. } => assert_eq!(columns.len(), 1),
+        other => panic!("expected sort key, got {other:?}"),
+    }
+    match first_single_store_key("CREATE TABLE t (id INT, SORT KEY (id DESC, a))") {
+        SingleStoreKey::Sort { columns, .. } => {
+            assert_eq!(columns.len(), 2);
+            assert_eq!(columns[0].column.options.sort, Some(OrderBySort::Desc));
+        }
+        other => panic!("expected sort key, got {other:?}"),
+    }
+    match first_single_store_key("CREATE TABLE t (id INT, SORT KEY ())") {
+        SingleStoreKey::Sort { columns, .. } => assert!(columns.is_empty()),
+        other => panic!("expected sort key, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_column_group() {
+    assert_eq!(
+        first_single_store_key("CREATE TABLE t (id INT, COLUMN GROUP (*))"),
+        SingleStoreKey::ColumnGroup { name: None }
+    );
+    assert_eq!(
+        first_single_store_key("CREATE TABLE t (id INT, COLUMN GROUP cg (*))"),
+        SingleStoreKey::ColumnGroup {
+            name: Some(Ident::new("cg"))
+        }
+    );
+}
+
+#[test]
+fn parse_clustered_columnstore_key() {
+    let table = create_table("CREATE TABLE t (id INT, KEY () USING CLUSTERED COLUMNSTORE)");
+    match table.constraints.as_slice() {
+        [TableConstraint::Index(index)] => {
+            assert!(index.columns.is_empty());
+            assert_eq!(
+                index.index_options,
+                vec![IndexOption::Using(IndexType::ClusteredColumnstore)]
+            );
+        }
+        other => panic!("expected index, got {other:?}"),
+    }
+    singlestore().verified_stmt("CREATE TABLE t (id INT, KEY (id) USING CLUSTERED COLUMNSTORE)");
+    singlestore().verified_stmt("CREATE TABLE t (id INT, KEY (id) USING HASH)");
+}
+
+#[test]
+fn columns_named_like_key_words_still_parse() {
+    let table = create_table("CREATE TABLE t (id INT, sort INT, shard INT, `column` INT)");
+    assert_eq!(table.columns.len(), 4);
+    assert!(table.constraints.is_empty());
+}
+
+#[test]
+fn named_shard_and_sort_keys() {
+    match first_single_store_key("CREATE TABLE t (id INT, SHARD KEY sk (id))") {
+        SingleStoreKey::Shard { name, .. } => assert_eq!(name, Some(Ident::new("sk"))),
+        other => panic!("expected shard key, got {other:?}"),
+    }
+    match first_single_store_key("CREATE TABLE t (id INT, SORT KEY `id` (`id` DESC))") {
+        SingleStoreKey::Sort { name, columns, .. } => {
+            assert_eq!(name, Some(Ident::with_quote('`', "id")));
+            assert_eq!(columns.len(), 1);
+        }
+        other => panic!("expected sort key, got {other:?}"),
+    }
+    // The names the engine prints for unnamed keys in SHOW CREATE TABLE.
+    singlestore().verified_stmt(
+        "CREATE TABLE t (a INT, SHARD KEY `__SHARDKEY` (a), SORT KEY `__UNORDERED` ())",
+    );
+    singlestore().verified_stmt("CREATE TABLE t (a INT, SHARD KEY sk USING HASH (a))");
+}
+
+#[test]
+fn key_options_after_the_columns() {
+    match first_single_store_key("CREATE ROWSTORE TABLE t (id INT, SHARD KEY (id) USING HASH)") {
+        SingleStoreKey::Shard {
+            index_type,
+            index_options,
+            ..
+        } => {
+            assert_eq!(index_type, None);
+            assert_eq!(index_options, vec![IndexOption::Using(IndexType::Hash)]);
+        }
+        other => panic!("expected shard key, got {other:?}"),
+    }
+    singlestore().one_statement_parses_to(
+        "CREATE ROWSTORE TABLE t (a INT, SHARD KEY sk (a) METADATA_ONLY USING HASH)",
+        "CREATE ROWSTORE TABLE t (a INT, SHARD KEY sk (a) USING HASH METADATA_ONLY)",
+    );
+    match first_single_store_key(
+        "CREATE TABLE t (id INT, SORT KEY (id) WITH (columnstore_segment_rows = 100000, columnstore_flush_bytes = 4194304))",
+    ) {
+        SingleStoreKey::Sort { index_options, .. } => match &index_options[..] {
+            [IndexOption::With(options)] => assert_eq!(options.len(), 2),
+            other => panic!("expected WITH options, got {other:?}"),
+        },
+        other => panic!("expected sort key, got {other:?}"),
+    }
+    singlestore().one_statement_parses_to(
+        "CREATE TABLE t (a INT, SORT KEY `a` (`a`) WITH(COLUMNSTORE_SEGMENT_ROWS=100000))",
+        "CREATE TABLE t (a INT, SORT KEY `a` (`a`) WITH (COLUMNSTORE_SEGMENT_ROWS = 100000))",
+    );
+    for sql in [
+        "CREATE TABLE t (a INT, SORT KEY sk (a) USING CLUSTERED COLUMNSTORE)",
+        "CREATE TABLE t (a INT, KEY (a) USING CLUSTERED COLUMNSTORE WITH (columnstore_segment_rows = 100000))",
+        "CREATE TABLE t (a INT, UNIQUE KEY (a) UNENFORCED)",
+        "CREATE TABLE t (a INT, UNIQUE KEY (a) UNENFORCED RELY)",
+        "CREATE TABLE t (a INT, UNIQUE KEY (a) UNENFORCED NORELY)",
+        "CREATE TABLE t (a INT, PRIMARY KEY (a) UNENFORCED RELY)",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    for sql in [
+        "CREATE TABLE t (a INT, SORT KEY (a) WITH (columnstore_segment_rows 100000 x))",
+        "CREATE TABLE t (a INT, SHARD KEY USING BTREE sk (a))",
+        "CREATE TABLE t (a INT, SHARD KEY sk)",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    for sql in [
+        "CREATE TABLE t (a INT, UNIQUE KEY (a) UNENFORCED RELY)",
+        "CREATE TABLE t (a INT, KEY (a) WITH (x = 1))",
+    ] {
+        TestedDialects::new(vec![Box::new(MySqlDialect {})])
+            .parse_sql_statements(sql)
+            .unwrap_err();
+    }
+}
+
+#[test]
+fn storage_words_as_names() {
+    for sql in [
+        "CREATE REFERENCE TABLE reference (a INT PRIMARY KEY)",
+        "CREATE ROWSTORE TABLE rowstore (rowstore INT)",
+        "CREATE TABLE t (`shard key` INT, SHARD KEY (`shard key`), SORT KEY (`shard key` DESC))",
+        "SELECT rowstore.reference FROM rowstore AS reference JOIN reference AS rowstore",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+}
+
+#[test]
+fn create_table_keys_between_comments() {
+    singlestore().one_statement_parses_to(
+        r#"CREATE TABLE t (
+  a INT, -- trailing comment
+  # hash comment
+  SHARD KEY(a), /* inline */ SORT KEY(a)
+)"#,
+        "CREATE TABLE t (a INT, SHARD KEY (a), SORT KEY (a))",
+    );
+}
+
+#[test]
+fn columnstore_key_errors() {
+    for sql in [
+        "CREATE TABLE t (id INT, SHARD KEY)",
+        "CREATE TABLE t (id INT, SHARD KEY (id) METADATA)",
+        "CREATE TABLE t (id INT, SORT KEY id)",
+        "CREATE TABLE t (id INT, SORT KEY (id,))",
+        "CREATE TABLE t (id INT, COLUMN GROUP (id))",
+        "CREATE TABLE t (id INT, COLUMN GROUP cg)",
+        "CREATE TABLE t (id INT, CONSTRAINT c SHARD KEY (id))",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+}
+
+#[test]
+fn columnstore_keys_not_enabled_in_mysql() {
+    for sql in [
+        "CREATE TABLE t (id INT, COLUMN GROUP (*))",
+        "CREATE TABLE t (id INT, KEY () USING CLUSTERED COLUMNSTORE)",
+    ] {
+        assert!(
+            Parser::parse_sql(&MySqlDialect {}, sql).is_err(),
+            "MySQL should reject: {sql}"
+        );
+    }
+}
+
+#[test]
+fn vector_and_special_column_types_round_trip() {
+    singlestore().verified_stmt("CREATE TABLE t (v VECTOR(3))");
+    singlestore()
+        .verified_stmt("CREATE TABLE t (v VECTOR(3, F32), j JSON, g GEOGRAPHY, p GEOGRAPHYPOINT)");
+    singlestore().verified_stmt("SELECT x :> VECTOR(3, I8) FROM t");
 }

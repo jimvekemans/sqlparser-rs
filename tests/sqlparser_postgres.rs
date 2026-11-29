@@ -7749,6 +7749,8 @@ fn parse_trigger_related_functions() {
             if_not_exists: false,
             transient: false,
             volatile: false,
+            rowstore: false,
+            reference: false,
             iceberg: false,
             snapshot: false,
             name: ObjectName::from(vec![Ident::new("emp")]),

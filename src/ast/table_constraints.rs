@@ -128,6 +128,103 @@ pub enum TableConstraint {
     ///
     /// [PostgreSQL](https://www.postgresql.org/docs/current/sql-createtable.html)
     NotNull(NotNullConstraint),
+    /// SingleStore key definitions without a MySQL counterpart, see [`SingleStoreKey`].
+    SingleStoreKey(SingleStoreKey),
+}
+
+/// SingleStore key definitions without a MySQL counterpart.
+///
+/// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/>.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum SingleStoreKey {
+    /// `SHARD KEY [<name>] [USING <index_type>] (<columns>) [<index_options>] [METADATA_ONLY]`;
+    /// empty columns mean keyless sharding.
+    Shard {
+        /// Optional key name.
+        name: Option<Ident>,
+        /// Optional `USING` index type before the columns.
+        index_type: Option<IndexType>,
+        /// Shard key columns.
+        columns: Vec<IndexColumn>,
+        /// Options after the columns, e.g. `USING HASH`.
+        index_options: Vec<IndexOption>,
+        /// Whether `METADATA_ONLY` was specified.
+        metadata_only: bool,
+    },
+    /// `SORT KEY [<name>] (<columns>) [<index_options>]`; columns may carry `DESC`, and may be empty.
+    Sort {
+        /// Optional key name.
+        name: Option<Ident>,
+        /// Sort key columns.
+        columns: Vec<IndexColumn>,
+        /// Options after the columns, e.g. `WITH (columnstore_segment_rows = 100000)`.
+        index_options: Vec<IndexOption>,
+    },
+    /// `COLUMN GROUP [<name>] (*)`
+    ColumnGroup {
+        /// Optional group name.
+        name: Option<Ident>,
+    },
+}
+
+impl fmt::Display for SingleStoreKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Shard {
+                name,
+                index_type,
+                columns,
+                index_options,
+                metadata_only,
+            } => {
+                write!(f, "SHARD KEY")?;
+                if let Some(name) = name {
+                    write!(f, " {name}")?;
+                }
+                if let Some(index_type) = index_type {
+                    write!(f, " USING {index_type}")?;
+                }
+                write!(f, " ({})", display_comma_separated(columns))?;
+                if !index_options.is_empty() {
+                    write!(f, " {}", display_separated(index_options, " "))?;
+                }
+                if *metadata_only {
+                    write!(f, " METADATA_ONLY")?;
+                }
+                Ok(())
+            }
+            Self::Sort {
+                name,
+                columns,
+                index_options,
+            } => {
+                write!(f, "SORT KEY")?;
+                if let Some(name) = name {
+                    write!(f, " {name}")?;
+                }
+                write!(f, " ({})", display_comma_separated(columns))?;
+                if !index_options.is_empty() {
+                    write!(f, " {}", display_separated(index_options, " "))?;
+                }
+                Ok(())
+            }
+            Self::ColumnGroup { name } => {
+                write!(f, "COLUMN GROUP")?;
+                if let Some(name) = name {
+                    write!(f, " {name}")?;
+                }
+                write!(f, " (*)")
+            }
+        }
+    }
+}
+
+impl From<SingleStoreKey> for TableConstraint {
+    fn from(key: SingleStoreKey) -> Self {
+        TableConstraint::SingleStoreKey(key)
+    }
 }
 
 impl From<UniqueConstraint> for TableConstraint {
@@ -191,6 +288,7 @@ impl fmt::Display for TableConstraint {
             TableConstraint::UniqueUsingIndex(c) => c.fmt_with_keyword(f, "UNIQUE"),
             TableConstraint::Exclude(constraint) => constraint.fmt(f),
             TableConstraint::NotNull(constraint) => constraint.fmt(f),
+            TableConstraint::SingleStoreKey(key) => key.fmt(f),
         }
     }
 }
