@@ -2358,3 +2358,128 @@ fn truncated_singlestore_statements_never_panic() {
         }
     }
 }
+
+#[test]
+fn persisted_computed_columns() {
+    let table =
+        create_table("CREATE TABLE t (a INT, b AS a + 1 PERSISTED INT NOT NULL COMMENT 'c')");
+    assert_eq!(table.columns[1].data_type, DataType::Unspecified);
+    match &table.columns[1].options[0].option {
+        ColumnOption::Persisted { expr, data_type } => {
+            assert_eq!(expr.to_string(), "a + 1");
+            assert_eq!(*data_type, Some(DataType::Int(None)));
+        }
+        other => panic!("expected a computed column, got {other:?}"),
+    }
+    assert_eq!(table.columns[1].options.len(), 3);
+
+    let table = create_table("CREATE TABLE t (a INT, b AS a * 2 PERSISTED AUTO NOT NULL, KEY (b))");
+    assert!(matches!(
+        table.columns[1].options[0].option,
+        ColumnOption::Persisted {
+            data_type: None,
+            ..
+        }
+    ));
+    assert_eq!(table.constraints.len(), 1);
+
+    for sql in [
+        "CREATE TABLE t (a JSON, b AS a::$name PERSISTED TEXT, c AS (a::%n) PERSISTED DOUBLE)",
+        "CREATE TABLE t (a JSON NOT NULL, b AS JSON_EXTRACT_STRING(a, 'x') PERSISTED TEXT, KEY (b))",
+        "CREATE TABLE t (a INT, b AS a > 1 AND a < 5 PERSISTED TINYINT, c AS IF(a > 1, 'x', 'y') PERSISTED VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin)",
+        "CREATE TABLE t (a INT AUTO_INCREMENT PRIMARY KEY, b AS a + 1 PERSISTED INT)",
+        "ALTER TABLE s ADD COLUMN z AS a + 1 PERSISTED INT",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    for sql in [
+        "CREATE TABLE t (a INT, b AS a + 1)",
+        "CREATE TABLE t (a INT, b AS (a + 1) PERSISTED)",
+        "CREATE TABLE t (a INT, b AS a + 1 STORED INT)",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("CREATE TABLE t (a INT, b AS a + 1 PERSISTED INT)")
+        .unwrap_err();
+    // MySQL's own generated columns keep their shape.
+    singlestore().verified_stmt("CREATE TABLE t (a INT, b INT AS (a + 1) STORED)");
+}
+
+#[test]
+fn show_create_table_output() {
+    for sql in [
+        r#"CREATE TABLE `e1` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT AS SEQUENCE,
+  `doc` JSON COLLATE utf8mb4_bin NOT NULL,
+  `name` as doc::$name PERSISTED text CHARACTER SET utf8mb4 COLLATE utf8mb4_bin,
+  `score` as (doc::%score) PERSISTED double,
+  `ts` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) SERIES TIMESTAMP,
+  PRIMARY KEY (`id`),
+  SORT KEY `ts` (`ts` DESC),
+  KEY `name` (`name`) USING HASH,
+  SHARD KEY `__SHARDKEY` (`id`)
+) AUTOSTATS_CARDINALITY_MODE=INCREMENTAL AUTOSTATS_HISTOGRAM_MODE=CREATE AUTOSTATS_SAMPLING=ON SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`"#,
+        r#"CREATE TABLE `e2` (
+  `id` int(11) DEFAULT NULL,
+  `v` vector(3, F32) NOT NULL,
+  `body` text CHARACTER SET utf8mb4 COLLATE utf8mb4_bin,
+  `tags` JSON COLLATE utf8mb4_bin,
+  SHARD KEY `__SHARDKEY` (`id`),
+  VECTOR KEY `ivf` (`v`) INDEX_OPTIONS="{\"index_type\":\"IVF_FLAT\",\"nlist\":16}",
+  FULLTEXT USING VERSION 2 KEY `ft` (`body`),
+  MULTI VALUE KEY `mv` (`tags`) INDEX_OPTIONS="{\"TOKENIZER\":\"MATCH ANY\",\"PATH\":[\"a\"]}",
+  SORT KEY `__UNORDERED` ()
+) AUTOSTATS_CARDINALITY_MODE=INCREMENTAL AUTOSTATS_HISTOGRAM_MODE=CREATE AUTOSTATS_SAMPLING=ON SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`"#,
+        r#"CREATE ROWSTORE TABLE `e3` (
+  `id` int(11) NOT NULL,
+  `a` int(11) DEFAULT NULL SPARSE,
+  `b` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT 'x\'y',
+  `g` geographypoint DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk` (`id`,`b`) USING HASH,
+  KEY `g` (`g`),
+  SHARD KEY `id` (`id`) METADATA_ONLY
+) AUTOSTATS_CARDINALITY_MODE=OFF AUTOSTATS_HISTOGRAM_MODE=OFF SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`"#,
+        r#"CREATE ROWSTORE REFERENCE TABLE `e4` (
+  `id` int(11) NOT NULL,
+  `e` enum('a','b') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'a',
+  `d` decimal(18,4) DEFAULT NULL,
+  `u` bigint(20) unsigned DEFAULT NULL,
+  `t` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) COMMENT 'ref' AUTOSTATS_CARDINALITY_MODE=PERIODIC AUTOSTATS_HISTOGRAM_MODE=CREATE SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`"#,
+        r#"CREATE TABLE `e5` (
+  `a` int(11) DEFAULT NULL,
+  `b` int(11) DEFAULT NULL,
+  SORT KEY `__UNORDERED` (),
+  COLUMN GROUP `cg` (*)
+  , SHARD KEY () 
+) AUTOSTATS_CARDINALITY_MODE=INCREMENTAL AUTOSTATS_HISTOGRAM_MODE=CREATE AUTOSTATS_SAMPLING=ON SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`"#,
+        r#"CREATE TABLE `e6` (
+  `a` int(11) DEFAULT NULL,
+  `b` int(11) DEFAULT NULL,
+  UNIQUE KEY `a` (`a`) UNENFORCED RELY,
+  SHARD KEY `sk` (`a`),
+  SORT KEY `b` (`b`) WITH(COLUMNSTORE_SEGMENT_ROWS=100000)
+) AUTOSTATS_CARDINALITY_MODE=PERIODIC AUTOSTATS_HISTOGRAM_MODE=CREATE AUTOSTATS_SAMPLING=ON SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`"#,
+        r#"CREATE ROWSTORE GLOBAL TEMPORARY TABLE `e7` (
+  `a` int(11) DEFAULT NULL,
+  `b` blob,
+  `c` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin,
+  KEY `a` (`a`)
+  , SHARD KEY () 
+) SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`"#,
+    ] {
+        let statements = singlestore().parse_sql_statements(sql).expect(sql);
+        assert_eq!(statements.len(), 1, "{sql}");
+        let printed = statements[0].to_string();
+        assert_eq!(
+            singlestore()
+                .parse_sql_statements(&printed)
+                .expect(&printed),
+            statements,
+            "{printed}"
+        );
+    }
+}

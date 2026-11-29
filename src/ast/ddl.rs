@@ -2272,6 +2272,16 @@ pub enum ColumnOption {
     /// ```
     /// [MySQL]: https://dev.mysql.com/doc/refman/8.4/en/creating-spatial-indexes.html
     Srid(Box<Expr>),
+    /// `AS <expr> PERSISTED {<data_type> | AUTO}`: a computed column, whose type
+    /// follows the expression. `None` is `AUTO`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    Persisted {
+        /// The expression the column is computed from.
+        expr: Box<Expr>,
+        /// The declared type, or `None` for `AUTO`.
+        data_type: Option<DataType>,
+    },
     /// MySQL specific: Column is invisible via SELECT *
     /// Syntax:
     /// ```sql
@@ -2430,6 +2440,13 @@ impl fmt::Display for ColumnOption {
             }
             Srid(srid) => {
                 write!(f, "SRID {srid}")
+            }
+            Persisted { expr, data_type } => {
+                write!(f, "AS {expr} PERSISTED ")?;
+                match data_type {
+                    Some(data_type) => write!(f, "{data_type}"),
+                    None => write!(f, "AUTO"),
+                }
             }
             Invisible => {
                 write!(f, "INVISIBLE")
