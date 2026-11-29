@@ -58,6 +58,10 @@ fn dialect_methods_singlestore_only() {
     assert!(d.supports_colon_gt_cast());
     assert!(!MySqlDialect {}.supports_colon_gt_cast());
     assert!(d.supports_json_colon_operators());
+    assert!(d.supports_vector_infix_operators());
+    assert!(d.supports_match_table_against());
+    assert!(!MySqlDialect {}.supports_match_table_against());
+    assert!(!MySqlDialect {}.supports_vector_infix_operators());
     assert!(!MySqlDialect {}.supports_json_colon_operators());
 }
 
@@ -442,4 +446,271 @@ fn json_key_access_errors() {
 fn modulo_and_other_percent_unaffected() {
     singlestore().verified_stmt("SELECT a % b FROM t");
     singlestore().verified_stmt("SELECT '%' FROM t");
+}
+
+#[test]
+fn parse_vector_infix_operators() {
+    singlestore().verified_stmt("SELECT a <*> b FROM t");
+    singlestore().verified_stmt("SELECT a <-> b FROM t");
+    singlestore().one_statement_parses_to("SELECT a<*>b", "SELECT a <*> b");
+    singlestore().one_statement_parses_to("SELECT a<->b", "SELECT a <-> b");
+    singlestore()
+        .verified_stmt("SELECT id FROM t ORDER BY v <*> '[1,2,3]' :> VECTOR(3) DESC LIMIT 5");
+    singlestore().verified_stmt("SELECT id, v <-> w AS dist FROM t WHERE v <-> w < 0.5");
+
+    match singlestore().verified_expr("a <*> b") {
+        Expr::BinaryOp { op, .. } => assert_eq!(op, BinaryOperator::LtAsteriskGt),
+        other => panic!("expected binary op, got {other:?}"),
+    }
+    match singlestore().verified_expr("a <-> b") {
+        Expr::BinaryOp { op, .. } => assert_eq!(op, BinaryOperator::LtDashGt),
+        other => panic!("expected binary op, got {other:?}"),
+    }
+}
+
+#[test]
+fn vector_operators_bind_looser_than_cast() {
+    match singlestore().verified_expr("a <*> b :> BLOB") {
+        Expr::BinaryOp { op, right, .. } => {
+            assert_eq!(op, BinaryOperator::LtAsteriskGt);
+            assert!(matches!(*right, Expr::Cast { .. }));
+        }
+        other => panic!("expected binary op, got {other:?}"),
+    }
+}
+
+#[test]
+fn comparison_with_negative_number_unaffected() {
+    singlestore().one_statement_parses_to("SELECT a<-1 FROM t", "SELECT a < -1 FROM t");
+}
+
+#[test]
+fn vector_infix_operator_errors() {
+    for sql in [
+        "SELECT a <*>",
+        "SELECT a <->",
+        "SELECT <*> b",
+        "SELECT a <* > b",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+}
+
+#[test]
+fn vector_infix_operators_not_enabled_elsewhere() {
+    let others: Vec<Box<dyn Dialect>> =
+        vec![Box::new(MySqlDialect {}), Box::new(GenericDialect {})];
+    for dialect in others {
+        assert!(
+            Parser::parse_sql(dialect.as_ref(), "SELECT a <*> b").is_err(),
+            "{dialect:?} should reject <*>"
+        );
+    }
+}
+
+#[test]
+fn parse_match_table_against() {
+    singlestore().verified_stmt("SELECT * FROM t WHERE MATCH (TABLE t) AGAINST ('x')");
+    singlestore().verified_stmt("SELECT * FROM t WHERE MATCH (TABLE db.t) AGAINST ('title:foo')");
+    singlestore().verified_stmt("SELECT MATCH (TABLE t) AGAINST ('x') AS score FROM t");
+    singlestore()
+        .verified_stmt("SELECT * FROM t WHERE MATCH (TABLE t) AGAINST ('a') AND x > 1 ORDER BY id");
+    singlestore().one_statement_parses_to(
+        "SELECT * FROM t WHERE match(table t) against('x')",
+        "SELECT * FROM t WHERE MATCH (TABLE t) AGAINST ('x')",
+    );
+
+    match singlestore().verified_expr("MATCH (TABLE db.t) AGAINST ('x')") {
+        Expr::MatchTableAgainst {
+            table,
+            match_value,
+            options,
+        } => {
+            assert_eq!(table.to_string(), "db.t");
+            assert_eq!(match_value.to_string(), "'x'");
+            assert_eq!(options, None);
+        }
+        other => panic!("expected MATCH TABLE, got {other:?}"),
+    }
+}
+
+#[test]
+fn match_against_columns_still_parses() {
+    singlestore().verified_stmt("SELECT * FROM t WHERE MATCH (a, b) AGAINST ('x')");
+    singlestore().verified_stmt("SELECT MATCH (a) AGAINST ('x' IN BOOLEAN MODE) FROM t");
+}
+
+#[test]
+fn match_table_against_expressions_and_options() {
+    singlestore().verified_stmt("SELECT * FROM t WHERE MATCH (TABLE t) AGAINST (@q)");
+    singlestore()
+        .verified_stmt("SELECT * FROM t WHERE MATCH (TABLE t) AGAINST (CONCAT('body:', 'hello'))");
+    let sql = r#"MATCH (TABLE t) AGAINST ('body:hello' OPTIONS '{"score_mode":"max"}')"#;
+    match singlestore().verified_expr(sql) {
+        Expr::MatchTableAgainst { options, .. } => {
+            assert_eq!(
+                options.map(|options| options.to_string()),
+                Some(r#"'{"score_mode":"max"}'"#.to_string())
+            );
+        }
+        other => panic!("expected MATCH TABLE, got {other:?}"),
+    }
+    singlestore().verified_expr("MATCH (TABLE t) AGAINST ('body:hello' OPTIONS @o) > 0.5");
+}
+
+#[test]
+fn vector_operators_without_whitespace() {
+    singlestore().one_statement_parses_to(
+        "SELECT v<*>w, v<->w, v<*>w>1, v<*>w<5, v<->w<-1, id<-1 FROM j",
+        "SELECT v <*> w, v <-> w, v <*> w > 1, v <*> w < 5, v <-> w < -1, id < -1 FROM j",
+    );
+}
+
+#[test]
+fn vector_operators_bind_looser_than_arithmetic() {
+    // Checked on the engine: `v <*> w + 1` is `v <*> (w + 1)`.
+    match singlestore().verified_expr("v <*> w + 1") {
+        Expr::BinaryOp {
+            op: BinaryOperator::LtAsteriskGt,
+            right,
+            ..
+        } => assert!(matches!(
+            *right,
+            Expr::BinaryOp {
+                op: BinaryOperator::Plus,
+                ..
+            }
+        )),
+        other => panic!("expected dot product, got {other:?}"),
+    }
+    match singlestore().verified_expr("1 + v <*> w") {
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::LtAsteriskGt,
+            ..
+        } => assert!(matches!(
+            *left,
+            Expr::BinaryOp {
+                op: BinaryOperator::Plus,
+                ..
+            }
+        )),
+        other => panic!("expected dot product, got {other:?}"),
+    }
+    match singlestore().verified_expr("v <-> w * 2") {
+        Expr::BinaryOp {
+            op: BinaryOperator::LtDashGt,
+            right,
+            ..
+        } => assert!(matches!(
+            *right,
+            Expr::BinaryOp {
+                op: BinaryOperator::Multiply,
+                ..
+            }
+        )),
+        other => panic!("expected distance, got {other:?}"),
+    }
+    match singlestore().verified_expr("-v <*> w") {
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::LtAsteriskGt,
+            ..
+        } => assert!(matches!(*left, Expr::UnaryOp { .. })),
+        other => panic!("expected dot product, got {other:?}"),
+    }
+}
+
+#[test]
+fn vector_operators_bind_tighter_than_comparison() {
+    match singlestore().verified_expr("NOT v <*> w > 5") {
+        Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::Not,
+            expr,
+        } => match *expr {
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::Gt,
+                ..
+            } => assert!(matches!(
+                *left,
+                Expr::BinaryOp {
+                    op: BinaryOperator::LtAsteriskGt,
+                    ..
+                }
+            )),
+            other => panic!("expected comparison, got {other:?}"),
+        },
+        other => panic!("expected NOT, got {other:?}"),
+    }
+    match singlestore().verified_expr("v <*> w BETWEEN 10 AND 12") {
+        Expr::Between { expr, .. } => assert!(matches!(
+            *expr,
+            Expr::BinaryOp {
+                op: BinaryOperator::LtAsteriskGt,
+                ..
+            }
+        )),
+        other => panic!("expected BETWEEN, got {other:?}"),
+    }
+}
+
+#[test]
+fn parenthesized_vector_products_keep_their_parentheses() {
+    singlestore().verified_stmt("SELECT (v <*> w) + (v <*> w), (v <-> w) * 2 FROM j");
+}
+
+#[test]
+fn order_by_search_options() {
+    let sql = r#"SELECT id FROM t ORDER BY v <*> '[1,2,3]' :> VECTOR(3) SEARCH_OPTIONS '{"k":10}' DESC LIMIT 3"#;
+    let query = singlestore().verified_query(sql);
+    match query.order_by.unwrap().kind {
+        sqlparser::ast::OrderByKind::Expressions(exprs) => {
+            assert_eq!(
+                exprs[0].search_options.as_ref().map(|v| v.to_string()),
+                Some(r#"'{"k":10}'"#.to_string())
+            );
+            assert_eq!(
+                exprs[0].options.sort,
+                Some(sqlparser::ast::OrderBySort::Desc)
+            );
+        }
+        other => panic!("expected expressions, got {other:?}"),
+    }
+    singlestore().one_statement_parses_to(
+        "SELECT id FROM t ORDER BY DOT_PRODUCT(v, w) SEARCH_OPTIONS = '{}'",
+        "SELECT id FROM t ORDER BY DOT_PRODUCT(v, w) SEARCH_OPTIONS '{}'",
+    );
+    for sql in [
+        "SELECT id FROM t ORDER BY v <*> w SEARCH_OPTIONS",
+        "SELECT id FROM t ORDER BY v <*> w SEARCH_OPTIONS @o",
+        "SELECT v <*> w SEARCH_OPTIONS '{}' FROM t",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    assert!(!MySqlDialect {}.supports_order_by_search_options());
+}
+
+#[test]
+fn match_table_against_errors() {
+    for sql in [
+        "SELECT MATCH (TABLE) AGAINST ('x')",
+        "SELECT MATCH (TABLE t)",
+        "SELECT MATCH (TABLE t, u) AGAINST ('x')",
+        "SELECT MATCH (TABLE t) AGAINST ()",
+        "SELECT MATCH (TABLE t) AGAINST ('x' IN BOOLEAN MODE",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+}
+
+#[test]
+fn match_table_against_not_enabled_in_mysql() {
+    Parser::parse_sql(&MySqlDialect {}, "SELECT MATCH (TABLE t) AGAINST ('x')").unwrap_err();
 }

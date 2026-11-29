@@ -3489,6 +3489,33 @@ impl<'a> Parser<'a> {
     /// This method will raise an error if the column list is empty or with invalid identifiers,
     /// the match expression is not a literal string, or if the search modifier is not valid.
     pub fn parse_match_against(&mut self) -> Result<Expr, ParserError> {
+        if self.dialect.supports_match_table_against()
+            && self.peek_token_ref().token == Token::LParen
+            && matches!(
+                &self.peek_nth_token_ref(1).token,
+                Token::Word(w) if w.keyword == Keyword::TABLE
+            )
+        {
+            self.expect_token(&Token::LParen)?;
+            self.expect_keyword_is(Keyword::TABLE)?;
+            let table = self.parse_object_name(false)?;
+            self.expect_token(&Token::RParen)?;
+            self.expect_keyword_is(Keyword::AGAINST)?;
+            self.expect_token(&Token::LParen)?;
+            let match_value = Box::new(self.parse_expr()?);
+            let options = if self.parse_keyword(Keyword::OPTIONS) {
+                Some(Box::new(self.parse_expr()?))
+            } else {
+                None
+            };
+            self.expect_token(&Token::RParen)?;
+            return Ok(Expr::MatchTableAgainst {
+                table,
+                match_value,
+                options,
+            });
+        }
+
         let columns = self.parse_parenthesized_qualified_column_list(Mandatory, false)?;
 
         self.expect_keyword_is(Keyword::AGAINST)?;
@@ -4083,8 +4110,14 @@ impl<'a> Parser<'a> {
             {
                 Some(BinaryOperator::PipeAndGt)
             }
-            Token::TwoWayArrow if self.dialect.supports_geometric_types() => {
+            Token::TwoWayArrow
+                if self.dialect.supports_geometric_types()
+                    || self.dialect.supports_vector_infix_operators() =>
+            {
                 Some(BinaryOperator::LtDashGt)
+            }
+            Token::LtAsteriskGt if self.dialect.supports_vector_infix_operators() => {
+                Some(BinaryOperator::LtAsteriskGt)
             }
             Token::LeftAngleBracketCaret if self.dialect.supports_geometric_types() => {
                 Some(BinaryOperator::LtCaret)
@@ -21228,6 +21261,22 @@ impl<'a> Parser<'a> {
             None
         };
 
+        let search_options = if self.dialect.supports_order_by_search_options()
+            && self.parse_keyword(Keyword::SEARCH_OPTIONS)
+        {
+            let _ = self.consume_token(&Token::Eq);
+            let value = self.parse_value()?;
+            if !matches!(value.value, Value::SingleQuotedString(_)) {
+                return self.expected_ref(
+                    "a string literal after SEARCH_OPTIONS",
+                    self.peek_token_ref(),
+                );
+            }
+            Some(value)
+        } else {
+            None
+        };
+
         let options = if !with_operator_class
             && self.dialect.supports_order_by_using_operator()
             && self.parse_keyword(Keyword::USING)
@@ -21254,6 +21303,7 @@ impl<'a> Parser<'a> {
                 expr,
                 options,
                 with_fill,
+                search_options,
             },
             operator_class,
         ))
@@ -23837,6 +23887,7 @@ mod tests {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 },
                 operator_class: None,
             }

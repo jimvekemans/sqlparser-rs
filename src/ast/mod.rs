@@ -1454,6 +1454,17 @@ pub enum Expr {
         /// `<search modifier>`
         opt_search_modifier: Option<SearchModifier>,
     },
+    /// `MATCH (TABLE <table>) AGAINST (<expr> [OPTIONS <expr>])`, version 2 full-text search in SingleStore.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/full-text-search-functions/match-against/>.
+    MatchTableAgainst {
+        /// `(TABLE <table>)`.
+        table: ObjectName,
+        /// The search expression: a string, a variable or any other expression.
+        match_value: Box<Expr>,
+        /// `OPTIONS <expr>`
+        options: Option<Box<Expr>>,
+    },
     /// An unqualified `*` wildcard token (e.g. `*`).
     Wildcard(AttachedToken),
     /// Qualified wildcard, e.g. `alias.*` or `schema.table.*`.
@@ -2363,6 +2374,17 @@ impl fmt::Display for Expr {
                 }
 
                 Ok(())
+            }
+            Expr::MatchTableAgainst {
+                table,
+                match_value,
+                options,
+            } => {
+                write!(f, "MATCH (TABLE {table}) AGAINST ({match_value}")?;
+                if let Some(options) = options {
+                    write!(f, " OPTIONS {options}")?;
+                }
+                write!(f, ")")
             }
             Expr::OuterJoin(expr) => {
                 write!(f, "{expr} (+)")

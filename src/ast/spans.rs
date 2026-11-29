@@ -1759,6 +1759,7 @@ impl Spanned for Expr {
             Expr::Tuple(vec) => union_spans(vec.iter().map(|i| i.span())),
             Expr::Array(array) => array.span(),
             Expr::MatchAgainst { .. } => Span::empty(),
+            Expr::MatchTableAgainst { .. } => Span::empty(),
             Expr::JsonAccess { value, path } => value.span().union(&path.span()),
             Expr::AnyOp {
                 left,
@@ -2342,6 +2343,7 @@ impl Spanned for OrderByExpr {
             expr,
             options: _,
             with_fill,
+            search_options: _,
         } = self;
 
         expr.span().union_opt(&with_fill.as_ref().map(|f| f.span()))

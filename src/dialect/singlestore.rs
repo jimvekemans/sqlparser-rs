@@ -236,4 +236,16 @@ impl Dialect for SingleStoreDialect {
     fn supports_json_colon_operators(&self) -> bool {
         true
     }
+
+    fn supports_vector_infix_operators(&self) -> bool {
+        true
+    }
+
+    fn supports_order_by_search_options(&self) -> bool {
+        true
+    }
+
+    fn supports_match_table_against(&self) -> bool {
+        true
+    }
 }

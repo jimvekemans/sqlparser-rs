@@ -284,9 +284,13 @@ pub enum BinaryOperator {
     /// `##` Point of closest proximity (PostgreSQL/Redshift geometric operator)
     /// See <https://www.postgresql.org/docs/9.5/functions-geometry.html>
     DoubleHash,
-    /// `<->` Distance between (PostgreSQL/Redshift geometric operator)
+    /// `<->` Distance between (PostgreSQL/Redshift geometric operator),
+    /// Euclidean distance (SingleStore vector operator)
     /// See <https://www.postgresql.org/docs/9.5/functions-geometry.html>
     LtDashGt,
+    /// `<*>` Dot product (SingleStore vector operator)
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-types/vector-type/>
+    LtAsteriskGt,
     /// `&<` Overlaps to left? (PostgreSQL/Redshift geometric operator)
     /// See <https://www.postgresql.org/docs/9.5/functions-geometry.html>
     AndLt,
@@ -398,6 +402,7 @@ impl fmt::Display for BinaryOperator {
             BinaryOperator::Overlaps => f.write_str("OVERLAPS"),
             BinaryOperator::DoubleHash => f.write_str("##"),
             BinaryOperator::LtDashGt => f.write_str("<->"),
+            BinaryOperator::LtAsteriskGt => f.write_str("<*>"),
             BinaryOperator::AndLt => f.write_str("&<"),
             BinaryOperator::AndGt => f.write_str("&>"),
             BinaryOperator::LtLtPipe => f.write_str("<<|"),

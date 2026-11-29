@@ -883,6 +883,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Does the dialect support `MATCH (TABLE <table>) AGAINST (<expr>)`?
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/full-text-search-functions/match-against/)
+    fn supports_match_table_against(&self) -> bool {
+        false
+    }
+
     /// Does the dialect support the `MATCH() AGAINST()` syntax?
     fn supports_match_against(&self) -> bool {
         false
@@ -1080,6 +1087,7 @@ pub trait Dialect: Debug + Any {
             | Token::AmpersandLeftAngleBracketVerticalBar
             | Token::VerticalBarAmpersandRightAngleBracket
             | Token::TwoWayArrow
+            | Token::LtAsteriskGt
             | Token::LeftAngleBracketCaret
             | Token::RightAngleBracketCaret
             | Token::QuestionMarkSharp
@@ -1455,6 +1463,14 @@ pub trait Dialect: Debug + Any {
 
     /// Returns true if the dialect supports `a!` expressions
     fn supports_factorial_operator(&self) -> bool {
+        false
+    }
+
+    /// Returns true if the dialect supports the vector infix operators
+    /// `<*>` (dot product) and `<->` (Euclidean distance).
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-types/vector-type/)
+    fn supports_vector_infix_operators(&self) -> bool {
         false
     }
 
@@ -2202,6 +2218,14 @@ pub trait Dialect: Debug + Any {
     ///
     /// [ClickHouse](https://clickhouse.com/docs/en/sql-reference/statements/select/order-by#order-by-expr-with-fill-modifier)
     fn supports_with_fill(&self) -> bool {
+        false
+    }
+
+    /// Returns true if an `ORDER BY` expression may be followed by
+    /// `SEARCH_OPTIONS [=] '<json>'`, which tunes a vector index search.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/vector-functions/vector-indexing/)
+    fn supports_order_by_search_options(&self) -> bool {
         false
     }
 

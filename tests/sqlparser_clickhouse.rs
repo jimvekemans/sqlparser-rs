@@ -343,6 +343,7 @@ fn parse_alter_table_add_projection() {
                                     nulls_first: None,
                                 },
                                 with_fill: None,
+                                search_options: None,
                             }]),
                             interpolate: None,
                         }),
@@ -1186,6 +1187,7 @@ fn parse_select_order_by_with_fill_interpolate() {
                         to: Some(Expr::value(number("20"))),
                         step: Some(Expr::value(number("2"))),
                     }),
+                    search_options: None,
                 },
                 OrderByExpr {
                     expr: Expr::Identifier(Ident::new("lname")),
@@ -1198,6 +1200,7 @@ fn parse_select_order_by_with_fill_interpolate() {
                         to: Some(Expr::value(number("40"))),
                         step: Some(Expr::value(number("3"))),
                     }),
+                    search_options: None,
                 },
             ]),
             interpolate: Some(Interpolate {
