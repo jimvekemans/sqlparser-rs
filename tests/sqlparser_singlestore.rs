@@ -18,13 +18,15 @@
 //! Test SQL syntax, specific to [sqlparser::dialect::SingleStoreDialect].
 
 use sqlparser::ast::{
-    BinaryOperator, CastKind, CreateTable, DataType, Expr, Ident, IndexOption, IndexType,
-    JsonKeyAccessKind, OrderBySort, SingleStoreKey, Statement, TableConstraint, Value,
+    BinaryOperator, CastKind, ColumnOption, CreateTable, CreateTableOptions, DataType, Expr, Ident,
+    IndexOption, IndexType, JsonKeyAccessKind, OrderBySort, SingleStoreKey, SqlOption, Statement,
+    TableConstraint, Value,
 };
 use sqlparser::dialect::{
     dialect_from_str, Dialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SingleStoreDialect,
 };
 use sqlparser::parser::Parser;
+use sqlparser::tokenizer::Token;
 use test_utils::TestedDialects;
 
 mod test_utils;
@@ -65,6 +67,8 @@ fn dialect_methods_singlestore_only() {
     assert!(d.supports_match_table_against());
     assert!(d.supports_rowstore_and_reference_tables());
     assert!(d.supports_columnstore_keys());
+    assert!(d.supports_autostats_table_options());
+    assert!(!MySqlDialect {}.supports_autostats_table_options());
     assert!(!MySqlDialect {}.supports_columnstore_keys());
     assert!(!MySqlDialect {}.supports_match_table_against());
     assert!(!MySqlDialect {}.supports_vector_infix_operators());
@@ -1012,4 +1016,159 @@ fn vector_and_special_column_types_round_trip() {
     singlestore()
         .verified_stmt("CREATE TABLE t (v VECTOR(3, F32), j JSON, g GEOGRAPHY, p GEOGRAPHYPOINT)");
     singlestore().verified_stmt("SELECT x :> VECTOR(3, I8) FROM t");
+}
+
+fn column_options(sql: &str) -> Vec<ColumnOption> {
+    let table = create_table(sql);
+    table
+        .columns
+        .into_iter()
+        .last()
+        .expect("a column")
+        .options
+        .into_iter()
+        .map(|def| def.option)
+        .collect()
+}
+
+fn dialect_specific(words: &[&str]) -> ColumnOption {
+    ColumnOption::DialectSpecific(words.iter().map(|w| Token::make_keyword(w)).collect())
+}
+
+#[test]
+fn parse_sparse_column_option() {
+    assert_eq!(
+        column_options("CREATE TABLE t (id INT, c INT SPARSE)"),
+        vec![dialect_specific(&["SPARSE"])]
+    );
+    assert_eq!(
+        column_options("CREATE TABLE t (c INT NULL SPARSE DEFAULT 0)")[1],
+        dialect_specific(&["SPARSE"])
+    );
+}
+
+#[test]
+fn parse_series_timestamp_column_option() {
+    assert_eq!(
+        column_options("CREATE TABLE t (id INT, ts DATETIME(6) SERIES TIMESTAMP)"),
+        vec![dialect_specific(&["SERIES", "TIMESTAMP"])]
+    );
+    singlestore().verified_stmt("CREATE TABLE t (ts DATETIME(6) NOT NULL SERIES TIMESTAMP)");
+}
+
+#[test]
+fn parse_auto_increment_as_sequence() {
+    assert_eq!(
+        column_options("CREATE TABLE t (id BIGINT AUTO_INCREMENT AS SEQUENCE)"),
+        vec![dialect_specific(&["AUTO_INCREMENT", "AS", "SEQUENCE"])]
+    );
+    assert_eq!(
+        column_options("CREATE TABLE t (id BIGINT AUTO_INCREMENT)"),
+        vec![dialect_specific(&["AUTO_INCREMENT"])]
+    );
+}
+
+#[test]
+fn column_option_errors() {
+    for sql in [
+        "CREATE TABLE t (c INT SERIES)",
+        "CREATE TABLE t (c INT SERIES TIME)",
+        "CREATE TABLE t (c INT AUTO_INCREMENT AS)",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    Parser::parse_sql(&MySqlDialect {}, "CREATE TABLE t (c INT SPARSE)").unwrap_err();
+}
+
+#[test]
+fn column_named_sparse_or_series_still_parses() {
+    let table = create_table("CREATE TABLE t (sparse INT, series INT)");
+    assert_eq!(table.columns.len(), 2);
+}
+
+fn table_options(sql: &str) -> Vec<SqlOption> {
+    match create_table(sql).table_options {
+        CreateTableOptions::Plain(options) => options,
+        other => panic!("expected plain options, got {other:?}"),
+    }
+}
+
+fn key_value(key: &str, value: Expr) -> SqlOption {
+    SqlOption::KeyValue {
+        key: Ident::new(key).into(),
+        value,
+    }
+}
+
+#[test]
+fn parse_autostats_table_options() {
+    assert_eq!(
+        table_options("CREATE TABLE t (id INT) AUTOSTATS_ENABLED = true"),
+        vec![key_value(
+            "AUTOSTATS_ENABLED",
+            Expr::value(Value::Boolean(true))
+        )]
+    );
+    assert_eq!(
+        table_options(
+            "CREATE TABLE t (id INT) AUTOSTATS_CARDINALITY_MODE = INCREMENTAL AUTOSTATS_HISTOGRAM_MODE = CREATE AUTOSTATS_SAMPLING = ON"
+        ),
+        vec![
+            key_value(
+                "AUTOSTATS_CARDINALITY_MODE",
+                Expr::Identifier(Ident::new("INCREMENTAL"))
+            ),
+            key_value("AUTOSTATS_HISTOGRAM_MODE", Expr::Identifier(Ident::new("CREATE"))),
+            key_value("AUTOSTATS_SAMPLING", Expr::Identifier(Ident::new("ON"))),
+        ]
+    );
+    singlestore()
+        .verified_stmt("CREATE TABLE t (id INT) AUTOSTATS_ENABLED = false AUTO_INCREMENT = 5");
+    singlestore().verified_stmt("CREATE ROWSTORE TABLE t (id INT) COMPRESSION = SPARSE");
+}
+
+#[test]
+fn sql_mode_table_option() {
+    singlestore().verified_stmt("CREATE TABLE t (a INT) SQL_MODE = 'STRICT_ALL_TABLES'");
+    // The option list the engine prints in SHOW CREATE TABLE.
+    singlestore().one_statement_parses_to(
+        "CREATE TABLE t (a INT) AUTOSTATS_CARDINALITY_MODE=INCREMENTAL AUTOSTATS_HISTOGRAM_MODE=CREATE AUTOSTATS_SAMPLING=ON SQL_MODE='STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET=`utf8mb4` COLLATE=`utf8mb4_bin`",
+        "CREATE TABLE t (a INT) AUTOSTATS_CARDINALITY_MODE = INCREMENTAL AUTOSTATS_HISTOGRAM_MODE = CREATE AUTOSTATS_SAMPLING = ON SQL_MODE = 'STRICT_ALL_TABLES,NO_AUTO_CREATE_USER' CHARACTER SET = `utf8mb4` COLLATE = `utf8mb4_bin`",
+    );
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("CREATE TABLE t (a INT) SQL_MODE = 'STRICT_ALL_TABLES'")
+        .unwrap_err();
+}
+
+#[test]
+fn column_options_as_emitted_by_show_create_table() {
+    singlestore().one_statement_parses_to(
+        "CREATE ROWSTORE TABLE `e3` (`id` bigint(20) NOT NULL AUTO_INCREMENT AS SEQUENCE, `a` int(11) DEFAULT NULL SPARSE, `ts` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) SERIES TIMESTAMP, `b` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT 'x\\'y')",
+        "CREATE ROWSTORE TABLE `e3` (`id` BIGINT(20) NOT NULL AUTO_INCREMENT AS SEQUENCE, `a` INT(11) DEFAULT NULL SPARSE, `ts` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) SERIES TIMESTAMP, `b` VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT 'x''y')",
+    );
+    singlestore().verified_stmt(
+        "CREATE ROWSTORE TABLE t (sparse INT SPARSE, series DATETIME SERIES TIMESTAMP, reference INT, rowstore INT)",
+    );
+}
+
+#[test]
+fn autostats_table_option_errors() {
+    for sql in [
+        "CREATE TABLE t (id INT) AUTOSTATS_ENABLED",
+        "CREATE TABLE t (id INT) AUTOSTATS_ENABLED =",
+        "CREATE TABLE t (id INT) AUTOSTATS_ENABLED = 'x' extra",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    Parser::parse_sql(
+        &MySqlDialect {},
+        "CREATE TABLE t (id INT) AUTOSTATS_ENABLED = TRUE",
+    )
+    .unwrap_err();
 }

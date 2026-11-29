@@ -18,10 +18,11 @@
 use core::any::TypeId;
 
 use crate::{
-    ast::{Expr, Statement},
+    ast::{ColumnOption, Expr, Statement},
     dialect::{BindPlaceholderStyle, Dialect, MySqlDialect},
     keywords::Keyword,
     parser::{Parser, ParserError},
+    tokenizer::Token,
 };
 
 const MYSQL: MySqlDialect = MySqlDialect {};
@@ -255,5 +256,27 @@ impl Dialect for SingleStoreDialect {
 
     fn supports_columnstore_keys(&self) -> bool {
         true
+    }
+
+    fn supports_autostats_table_options(&self) -> bool {
+        true
+    }
+
+    fn parse_column_option(
+        &self,
+        parser: &mut Parser,
+    ) -> Result<Option<Result<Option<ColumnOption>, ParserError>>, ParserError> {
+        let words: &[&str] = if parser.parse_keyword(Keyword::SPARSE) {
+            &["SPARSE"]
+        } else if parser.parse_keywords(&[Keyword::SERIES, Keyword::TIMESTAMP]) {
+            &["SERIES", "TIMESTAMP"]
+        } else if parser.parse_keywords(&[Keyword::AUTO_INCREMENT, Keyword::AS, Keyword::SEQUENCE])
+        {
+            &["AUTO_INCREMENT", "AS", "SEQUENCE"]
+        } else {
+            return Ok(None);
+        };
+        let tokens = words.iter().copied().map(Token::make_keyword).collect();
+        Ok(Some(Ok(Some(ColumnOption::DialectSpecific(tokens)))))
     }
 }
