@@ -1482,6 +1482,23 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the dialect supports `ALTER ONLINE TABLE`, a trailing
+    /// `TIMEOUT <ms>`, `ALTER TABLE ... UNDO POPULATION`, `DROP COLUMN GROUP` and
+    /// table options such as `AUTOSTATS_ENABLED = ON` in `ALTER TABLE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/)
+    fn supports_alter_table_extensions(&self) -> bool {
+        false
+    }
+
+    /// Returns true if `OPTIMIZE TABLE <table>` accepts a mode such as `FLUSH`,
+    /// `FULL` or `WARM BLOB CACHE FOR ...`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/optimize-table/)
+    fn supports_optimize_table_modes(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports `VECTOR INDEX` and `MULTI VALUE INDEX`
     /// definitions in `CREATE TABLE`.
     ///
@@ -1497,10 +1514,11 @@ pub trait Dialect: Debug + Any {
         false
     }
 
-    /// Returns true if the dialect supports the `AUTOSTATS_*` and `SQL_MODE` table options.
+    /// Returns true if the dialect supports the `AUTOSTATS_*`, `BACKGROUND_MERGER`
+    /// and `SQL_MODE` table options.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
-    fn supports_autostats_table_options(&self) -> bool {
+    fn supports_columnstore_table_options(&self) -> bool {
         false
     }
 

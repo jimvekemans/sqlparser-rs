@@ -517,6 +517,7 @@ fn parse_optimize_table() {
             deduplicate,
             predicate,
             zorder,
+            mode: _,
         } => {
             assert_eq!(name.to_string(), "my_table");
             assert!(!has_table_keyword);

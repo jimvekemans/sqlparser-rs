@@ -10226,13 +10226,14 @@ impl<'a> Parser<'a> {
             Ident::new("AUTO_INCREMENT")
         } else if let Some(keyword) = self
             .dialect
-            .supports_autostats_table_options()
+            .supports_columnstore_table_options()
             .then(|| {
                 self.parse_one_of_keywords(&[
                     Keyword::AUTOSTATS_ENABLED,
                     Keyword::AUTOSTATS_CARDINALITY_MODE,
                     Keyword::AUTOSTATS_HISTOGRAM_MODE,
                     Keyword::AUTOSTATS_SAMPLING,
+                    Keyword::BACKGROUND_MERGER,
                     Keyword::SQL_MODE,
                 ])
             })
@@ -12047,6 +12048,12 @@ impl<'a> Parser<'a> {
                 AlterTableOperation::DropProjection { if_exists, name }
             } else if self.parse_keywords(&[Keyword::CLUSTERING, Keyword::KEY]) {
                 AlterTableOperation::DropClusteringKey
+            } else if self.dialect.supports_alter_table_extensions()
+                && self.parse_keywords(&[Keyword::COLUMN, Keyword::GROUP])
+            {
+                AlterTableOperation::DropColumnGroup {
+                    name: self.parse_identifier()?,
+                }
             } else {
                 let has_column_keyword = self.parse_keyword(Keyword::COLUMN); // [ COLUMN ]
                 let if_exists = self.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
@@ -12301,6 +12308,27 @@ impl<'a> Parser<'a> {
                 )?,
             };
             AlterTableOperation::Algorithm { equals, algorithm }
+        } else if self.dialect.supports_alter_table_extensions()
+            && self.parse_keywords(&[Keyword::UNDO, Keyword::POPULATION])
+        {
+            AlterTableOperation::UndoPopulation
+        } else if self.dialect.supports_alter_table_extensions()
+            && self
+                .peek_one_of_keywords(&[
+                    Keyword::AUTOSTATS_ENABLED,
+                    Keyword::AUTOSTATS_CARDINALITY_MODE,
+                    Keyword::AUTOSTATS_HISTOGRAM_MODE,
+                    Keyword::AUTOSTATS_SAMPLING,
+                    Keyword::BACKGROUND_MERGER,
+                    Keyword::COMPRESSION,
+                    Keyword::COMMENT,
+                ])
+                .is_some()
+        {
+            match self.parse_plain_option()? {
+                Some(option) => AlterTableOperation::TableOption(option),
+                None => return self.expected_ref("a table option", self.peek_token_ref()),
+            }
         } else if self.parse_keyword(Keyword::AUTO_INCREMENT) {
             let equals = self.consume_token(&Token::Eq);
             let value = self.parse_number_value()?;
@@ -12445,6 +12473,10 @@ impl<'a> Parser<'a> {
             Keyword::FOREIGN => {
                 self.expect_keyword(Keyword::TABLE)?;
                 self.parse_alter_table(Some(AlterTableType::Foreign))
+            }
+            Keyword::ONLINE if self.dialect.supports_alter_table_extensions() => {
+                self.expect_keyword(Keyword::TABLE)?;
+                self.parse_alter_table(Some(AlterTableType::Online))
             }
             Keyword::INDEX => {
                 let index_name = self.parse_object_name(false)?;
@@ -12723,6 +12755,14 @@ impl<'a> Parser<'a> {
         }
         let operations = self.parse_comma_separated(Parser::parse_alter_table_operation)?;
 
+        let timeout = if self.dialect.supports_alter_table_extensions()
+            && self.parse_keyword(Keyword::TIMEOUT)
+        {
+            Some(self.parse_literal_uint()?)
+        } else {
+            None
+        };
+
         let location_loc = self.peek_token_ref().span.start;
         let mut location = None;
         if self.parse_keyword(Keyword::LOCATION) {
@@ -12757,6 +12797,7 @@ impl<'a> Parser<'a> {
             location,
             on_cluster,
             table_type,
+            timeout,
             end_token: AttachedToken(end_token),
         }
         .into())
@@ -22330,6 +22371,12 @@ impl<'a> Parser<'a> {
 
         let name = self.parse_object_name(false)?;
 
+        let mode = if self.dialect.supports_optimize_table_modes() {
+            self.parse_optimize_mode()?
+        } else {
+            None
+        };
+
         // ClickHouse-specific options
         let on_cluster = self.parse_optional_on_cluster()?;
 
@@ -22380,7 +22427,43 @@ impl<'a> Parser<'a> {
             deduplicate,
             predicate,
             zorder,
+            mode,
         })
+    }
+
+    /// Parse the optional SingleStore mode after `OPTIMIZE TABLE <table>`.
+    fn parse_optimize_mode(&mut self) -> Result<Option<OptimizeMode>, ParserError> {
+        let mode = if self.parse_keyword(Keyword::FULL) {
+            OptimizeMode::Full
+        } else if self.parse_keyword(Keyword::FLUSH) {
+            OptimizeMode::Flush
+        } else if self.parse_keyword(Keyword::FIX_ALTER) {
+            OptimizeMode::FixAlter
+        } else if self.parse_keyword(Keyword::INDEX) {
+            OptimizeMode::Index
+        } else if self.parse_keyword(Keyword::FIX_FULLTEXT) {
+            OptimizeMode::FixFulltext
+        } else if self.parse_keyword(Keyword::VECTOR_INDEX) {
+            OptimizeMode::VectorIndex(self.parse_identifier()?)
+        } else if self.parse_keywords(&[Keyword::WARM, Keyword::BLOB, Keyword::CACHE, Keyword::FOR])
+        {
+            let target = if self.parse_keyword(Keyword::INDEX) {
+                WarmBlobCacheTarget::Index(self.parse_identifier()?)
+            } else {
+                self.expect_keyword_is(Keyword::COLUMN)?;
+                if self.consume_token(&Token::Mul) {
+                    WarmBlobCacheTarget::AllColumns
+                } else {
+                    WarmBlobCacheTarget::Columns(
+                        self.parse_comma_separated(Parser::parse_identifier)?,
+                    )
+                }
+            };
+            OptimizeMode::WarmBlobCache(target)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(mode))
     }
 
     /// ```sql

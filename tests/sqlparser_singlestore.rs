@@ -18,9 +18,10 @@
 //! Test SQL syntax, specific to [sqlparser::dialect::SingleStoreDialect].
 
 use sqlparser::ast::{
-    BinaryOperator, CastKind, ColumnOption, CreateTable, CreateTableOptions, DataType, Expr, Ident,
-    IndexOption, IndexType, JsonKeyAccessKind, OnInsert, OrderBySort, SingleStoreKey, SqlOption,
-    Statement, TableConstraint, Value,
+    AlterTable, AlterTableOperation, AlterTableType, BinaryOperator, CastKind, ColumnOption,
+    CreateTable, CreateTableOptions, DataType, Expr, Ident, IndexOption, IndexType,
+    JsonKeyAccessKind, OnInsert, OptimizeMode, OrderBySort, SingleStoreKey, SqlOption, Statement,
+    TableConstraint, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::{
     dialect_from_str, Dialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SingleStoreDialect,
@@ -67,13 +68,16 @@ fn dialect_methods_singlestore_only() {
     assert!(d.supports_match_table_against());
     assert!(d.supports_rowstore_and_reference_tables());
     assert!(d.supports_columnstore_keys());
-    assert!(d.supports_autostats_table_options());
+    assert!(d.supports_columnstore_table_options());
     assert!(d.supports_vector_and_multi_value_indexes());
     assert!(!MySqlDialect {}.supports_vector_and_multi_value_indexes());
     assert!(d.supports_fulltext_version());
     assert!(d.supports_on_duplicate_key_delete());
+    assert!(d.supports_alter_table_extensions());
+    assert!(!MySqlDialect {}.supports_alter_table_extensions());
+    assert!(d.supports_optimize_table_modes());
     assert!(!MySqlDialect {}.supports_on_duplicate_key_delete());
-    assert!(!MySqlDialect {}.supports_autostats_table_options());
+    assert!(!MySqlDialect {}.supports_columnstore_table_options());
     assert!(!MySqlDialect {}.supports_columnstore_keys());
     assert!(!MySqlDialect {}.supports_match_table_against());
     assert!(!MySqlDialect {}.supports_vector_infix_operators());
@@ -1424,4 +1428,232 @@ fn on_duplicate_key_delete_errors() {
         "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE WHEN a = 1 ELSE UPDATE a = 2",
     )
     .unwrap_err();
+}
+
+fn alter_table(sql: &str) -> AlterTable {
+    match singlestore().verified_stmt(sql) {
+        Statement::AlterTable(alter) => alter,
+        other => panic!("expected ALTER TABLE, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_alter_online_table() {
+    let alter = alter_table("ALTER ONLINE TABLE t ADD COLUMN c INT");
+    assert_eq!(alter.table_type, Some(AlterTableType::Online));
+    assert_eq!(alter.timeout, None);
+    assert_eq!(
+        alter_table("ALTER TABLE t ADD COLUMN c INT").table_type,
+        None
+    );
+}
+
+#[test]
+fn parse_alter_table_timeout() {
+    let alter = alter_table("ALTER TABLE t ADD COLUMN c INT, DROP COLUMN d TIMEOUT 1000");
+    assert_eq!(alter.operations.len(), 2);
+    assert_eq!(alter.timeout, Some(1000));
+    assert_eq!(
+        alter_table("ALTER ONLINE TABLE t MODIFY COLUMN c BIGINT TIMEOUT 5").timeout,
+        Some(5)
+    );
+}
+
+#[test]
+fn parse_alter_undo_population() {
+    let alter = alter_table("ALTER TABLE t UNDO POPULATION");
+    assert_eq!(alter.operations, vec![AlterTableOperation::UndoPopulation]);
+}
+
+#[test]
+fn parse_alter_column_group() {
+    let alter = alter_table("ALTER TABLE t DROP COLUMN GROUP cg");
+    assert_eq!(
+        alter.operations,
+        vec![AlterTableOperation::DropColumnGroup {
+            name: Ident::new("cg")
+        }]
+    );
+    match alter_table("ALTER TABLE t ADD COLUMN GROUP cg (*)")
+        .operations
+        .as_slice()
+    {
+        [AlterTableOperation::AddConstraint {
+            constraint: TableConstraint::SingleStoreKey(SingleStoreKey::ColumnGroup { name }),
+            ..
+        }] => assert_eq!(name, &Some(Ident::new("cg"))),
+        other => panic!("expected ADD COLUMN GROUP, got {other:?}"),
+    }
+    // plain column drop and a column that is merely called "cg" keep working
+    singlestore().verified_stmt("ALTER TABLE t DROP COLUMN cg");
+}
+
+#[test]
+fn parse_alter_table_options() {
+    for (sql, key) in [
+        ("ALTER TABLE t AUTOSTATS_ENABLED = ON", "AUTOSTATS_ENABLED"),
+        (
+            "ALTER TABLE t AUTOSTATS_SAMPLING = OFF",
+            "AUTOSTATS_SAMPLING",
+        ),
+        ("ALTER TABLE t BACKGROUND_MERGER = ON", "BACKGROUND_MERGER"),
+        ("ALTER TABLE t COMPRESSION = SPARSE", "COMPRESSION"),
+        ("ALTER TABLE t COMPRESSION = NONE", "COMPRESSION"),
+    ] {
+        match alter_table(sql).operations.as_slice() {
+            [AlterTableOperation::TableOption(SqlOption::KeyValue { key: k, .. })] => {
+                assert_eq!(k.to_string(), key, "{sql}")
+            }
+            other => panic!("expected table option for {sql}, got {other:?}"),
+        }
+    }
+    singlestore().verified_stmt("ALTER TABLE t COMMENT = 'x'");
+    singlestore().verified_stmt("ALTER TABLE t AUTO_INCREMENT = 5");
+}
+
+#[test]
+fn alter_table_extension_errors() {
+    for sql in [
+        "ALTER ONLINE t ADD COLUMN c INT",
+        "ALTER ONLINE TABLE",
+        "ALTER TABLE t ADD COLUMN c INT TIMEOUT",
+        "ALTER TABLE t ADD COLUMN c INT TIMEOUT abc",
+        "ALTER TABLE t UNDO",
+        "ALTER TABLE t UNDO POPULATION extra",
+        "ALTER TABLE t DROP COLUMN GROUP",
+        "ALTER TABLE t AUTOSTATS_ENABLED",
+        "ALTER TABLE t BACKGROUND_MERGER",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    for sql in [
+        "ALTER ONLINE TABLE t ADD COLUMN c INT",
+        "ALTER TABLE t UNDO POPULATION",
+        "ALTER TABLE t ADD COLUMN c INT TIMEOUT 5",
+        "ALTER TABLE t AUTOSTATS_ENABLED = ON",
+    ] {
+        assert!(
+            Parser::parse_sql(&MySqlDialect {}, sql).is_err(),
+            "MySQL should reject: {sql}"
+        );
+    }
+}
+
+fn optimize_mode(sql: &str) -> Option<OptimizeMode> {
+    match singlestore().verified_stmt(sql) {
+        Statement::OptimizeTable { mode, .. } => mode,
+        other => panic!("expected OPTIMIZE, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_optimize_table_modes() {
+    assert_eq!(optimize_mode("OPTIMIZE TABLE t"), None);
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t FULL"),
+        Some(OptimizeMode::Full)
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t FLUSH"),
+        Some(OptimizeMode::Flush)
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t FIX_ALTER"),
+        Some(OptimizeMode::FixAlter)
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t INDEX"),
+        Some(OptimizeMode::Index)
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t FIX_FULLTEXT"),
+        Some(OptimizeMode::FixFulltext)
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t VECTOR_INDEX ix"),
+        Some(OptimizeMode::VectorIndex(Ident::new("ix")))
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE db.t FLUSH"),
+        Some(OptimizeMode::Flush)
+    );
+}
+
+#[test]
+fn parse_optimize_warm_blob_cache() {
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t WARM BLOB CACHE FOR INDEX ix"),
+        Some(OptimizeMode::WarmBlobCache(WarmBlobCacheTarget::Index(
+            Ident::new("ix")
+        )))
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t WARM BLOB CACHE FOR COLUMN a, b"),
+        Some(OptimizeMode::WarmBlobCache(WarmBlobCacheTarget::Columns(
+            vec![Ident::new("a"), Ident::new("b")]
+        )))
+    );
+    assert_eq!(
+        optimize_mode("OPTIMIZE TABLE t WARM BLOB CACHE FOR COLUMN *"),
+        Some(OptimizeMode::WarmBlobCache(WarmBlobCacheTarget::AllColumns))
+    );
+}
+
+#[test]
+fn timeout_as_column_name_and_as_clause() {
+    for (sql, expected) in [
+        ("ALTER TABLE s ADD COLUMN timeout INT", None),
+        ("ALTER TABLE s DROP COLUMN timeout", None),
+        ("ALTER TABLE s DROP timeout TIMEOUT 5", Some(5)),
+        (
+            "ALTER TABLE s ADD COLUMN x1 INT DEFAULT 0 TIMEOUT 5000",
+            Some(5000),
+        ),
+        (
+            "ALTER TABLE s DROP COLUMN c, DROP COLUMN d TIMEOUT 1000",
+            Some(1000),
+        ),
+    ] {
+        match singlestore().verified_stmt(sql) {
+            Statement::AlterTable(AlterTable { timeout, .. }) => {
+                assert_eq!(timeout, expected, "{sql}")
+            }
+            other => panic!("expected ALTER TABLE, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn alter_and_optimize_words_as_table_names() {
+    for sql in [
+        "OPTIMIZE TABLE flush FLUSH",
+        "OPTIMIZE TABLE `full` FULL",
+        "ALTER ONLINE TABLE online ADD COLUMN a INT",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+}
+
+#[test]
+fn optimize_table_errors() {
+    for sql in [
+        "OPTIMIZE TABLE",
+        "OPTIMIZE TABLE t VECTOR_INDEX",
+        "OPTIMIZE TABLE t WARM BLOB CACHE",
+        "OPTIMIZE TABLE t WARM BLOB CACHE FOR",
+        "OPTIMIZE TABLE t WARM BLOB CACHE FOR COLUMN",
+        "OPTIMIZE TABLE t WARM BLOB CACHE FOR INDEX",
+        "OPTIMIZE TABLE t WARM CACHE FOR COLUMN a",
+        "OPTIMIZE TABLE t FULL FLUSH",
+        "OPTIMIZE TABLE t, u",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    Parser::parse_sql(&MySqlDialect {}, "OPTIMIZE TABLE t FLUSH").unwrap_err();
 }

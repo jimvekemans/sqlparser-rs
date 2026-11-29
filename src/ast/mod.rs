@@ -88,12 +88,13 @@ pub use self::ddl::{
     IdentityParameters, IdentityProperty, IdentityPropertyFormatKind, IdentityPropertyKind,
     IdentityPropertyOrder, IndexColumn, IndexOption, IndexType, KeyOrIndexDisplay, Msck,
     NullsDistinctOption, OperatorArgTypes, OperatorClassItem, OperatorFamilyDropItem,
-    OperatorFamilyItem, OperatorOption, OperatorPurpose, Owner, Partition, PartitionBoundValue,
-    ProcedureParam, ReferentialAction, RenameTableNameKind, ReplicaIdentity, SqliteTableOption,
-    SqliteTableOptions, TagsColumnOption, TextSearchObjectType, TriggerObjectKind, Truncate,
-    UserDefinedTypeCompositeAttributeDef, UserDefinedTypeInternalLength,
-    UserDefinedTypeRangeOption, UserDefinedTypeRepresentation, UserDefinedTypeSqlDefinitionOption,
-    UserDefinedTypeStorage, UserMappingUser, ViewColumnDef, VirtualTableModuleArgument, WithData,
+    OperatorFamilyItem, OperatorOption, OperatorPurpose, OptimizeMode, Owner, Partition,
+    PartitionBoundValue, ProcedureParam, ReferentialAction, RenameTableNameKind, ReplicaIdentity,
+    SqliteTableOption, SqliteTableOptions, TagsColumnOption, TextSearchObjectType,
+    TriggerObjectKind, Truncate, UserDefinedTypeCompositeAttributeDef,
+    UserDefinedTypeInternalLength, UserDefinedTypeRangeOption, UserDefinedTypeRepresentation,
+    UserDefinedTypeSqlDefinitionOption, UserDefinedTypeStorage, UserMappingUser, ViewColumnDef,
+    VirtualTableModuleArgument, WarmBlobCacheTarget, WithData,
 };
 pub use self::dml::{
     Delete, Insert, InsertOverriding, Merge, MergeAction, MergeClause, MergeClauseKind,
@@ -5065,6 +5066,9 @@ pub enum Statement {
         /// Optional ZORDER BY columns.
         /// [Databricks](https://docs.databricks.com/en/sql/language-manual/delta-optimize.html)
         zorder: Option<Vec<Expr>>,
+        /// Optional SingleStore mode, e.g. `FLUSH`.
+        /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/optimize-table/)
+        mode: Option<OptimizeMode>,
     },
     /// ```sql
     /// LISTEN
@@ -6638,12 +6642,16 @@ impl fmt::Display for Statement {
                 deduplicate,
                 predicate,
                 zorder,
+                mode,
             } => {
                 write!(f, "OPTIMIZE")?;
                 if *has_table_keyword {
                     write!(f, " TABLE")?;
                 }
                 write!(f, " {name}")?;
+                if let Some(mode) = mode {
+                    write!(f, " {mode}")?;
+                }
                 if let Some(on_cluster) = on_cluster {
                     write!(f, " ON CLUSTER {on_cluster}")?;
                 }

@@ -553,6 +553,21 @@ pub enum AlterTableOperation {
         /// Value to set for the auto-increment counter.
         value: ValueWithSpan,
     },
+    /// SingleStore `UNDO POPULATION`, cancels a pending blob population.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/>
+    UndoPopulation,
+    /// SingleStore `DROP COLUMN GROUP <name>`
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/>
+    DropColumnGroup {
+        /// Name of the column group to drop.
+        name: Ident,
+    },
+    /// SingleStore table option change, e.g. `AUTOSTATS_ENABLED = ON` or `COMPRESSION = SPARSE`.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/>
+    TableOption(SqlOption),
     /// `VALIDATE CONSTRAINT <name>`
     ValidateConstraint {
         /// Name of the constraint to validate.
@@ -1164,6 +1179,11 @@ impl fmt::Display for AlterTableOperation {
             AlterTableOperation::Resume => {
                 write!(f, "RESUME")
             }
+            AlterTableOperation::UndoPopulation => write!(f, "UNDO POPULATION"),
+            AlterTableOperation::DropColumnGroup { name } => {
+                write!(f, "DROP COLUMN GROUP {name}")
+            }
+            AlterTableOperation::TableOption(option) => write!(f, "{option}"),
             AlterTableOperation::AutoIncrement { equals, value } => {
                 write!(
                     f,
@@ -5572,6 +5592,9 @@ pub enum AlterTableType {
     /// Foreign table type
     /// <https://www.postgresql.org/docs/current/sql-alterforeigntable.html>
     Foreign,
+    /// SingleStore `ALTER ONLINE TABLE`
+    /// <https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/>
+    Online,
 }
 
 /// ALTER TABLE statement
@@ -5596,6 +5619,8 @@ pub struct AlterTable {
     pub on_cluster: Option<Ident>,
     /// Table type: None for regular tables, Some(AlterTableType) for Iceberg or Dynamic tables
     pub table_type: Option<AlterTableType>,
+    /// Trailing `TIMEOUT <milliseconds>` clause (SingleStore)
+    pub timeout: Option<u64>,
     /// Token that represents the end of the statement (semicolon or EOF)
     pub end_token: AttachedToken,
 }
@@ -5607,6 +5632,7 @@ impl fmt::Display for AlterTable {
             Some(AlterTableType::Dynamic) => write!(f, "ALTER DYNAMIC TABLE ")?,
             Some(AlterTableType::External) => write!(f, "ALTER EXTERNAL TABLE ")?,
             Some(AlterTableType::Foreign) => write!(f, "ALTER FOREIGN TABLE ")?,
+            Some(AlterTableType::Online) => write!(f, "ALTER ONLINE TABLE ")?,
             None => write!(f, "ALTER TABLE ")?,
         }
 
@@ -5621,6 +5647,9 @@ impl fmt::Display for AlterTable {
             write!(f, "ON CLUSTER {cluster} ")?;
         }
         write!(f, "{}", display_comma_separated(&self.operations))?;
+        if let Some(timeout) = self.timeout {
+            write!(f, " TIMEOUT {timeout}")?;
+        }
         if let Some(loc) = &self.location {
             write!(f, " {loc}")?
         }
@@ -7500,5 +7529,65 @@ impl fmt::Display for CreateUserMapping {
 impl From<CreateUserMapping> for crate::ast::Statement {
     fn from(v: CreateUserMapping) -> Self {
         crate::ast::Statement::CreateUserMapping(v)
+    }
+}
+
+/// The mode of a SingleStore `OPTIMIZE TABLE <table> <mode>` statement.
+///
+/// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/optimize-table/>.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum OptimizeMode {
+    /// `FULL`
+    Full,
+    /// `FLUSH`
+    Flush,
+    /// `FIX_ALTER`
+    FixAlter,
+    /// `INDEX`
+    Index,
+    /// `VECTOR_INDEX <index_name>`
+    VectorIndex(Ident),
+    /// `FIX_FULLTEXT`
+    FixFulltext,
+    /// `WARM BLOB CACHE FOR {INDEX <name> | COLUMN <columns>}`
+    WarmBlobCache(WarmBlobCacheTarget),
+}
+
+impl fmt::Display for OptimizeMode {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Full => write!(f, "FULL"),
+            Self::Flush => write!(f, "FLUSH"),
+            Self::FixAlter => write!(f, "FIX_ALTER"),
+            Self::Index => write!(f, "INDEX"),
+            Self::VectorIndex(name) => write!(f, "VECTOR_INDEX {name}"),
+            Self::FixFulltext => write!(f, "FIX_FULLTEXT"),
+            Self::WarmBlobCache(target) => write!(f, "WARM BLOB CACHE FOR {target}"),
+        }
+    }
+}
+
+/// What a SingleStore `WARM BLOB CACHE FOR` clause targets.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum WarmBlobCacheTarget {
+    /// `INDEX <index_name>`
+    Index(Ident),
+    /// `COLUMN <column>, ...`
+    Columns(Vec<Ident>),
+    /// `COLUMN *`
+    AllColumns,
+}
+
+impl fmt::Display for WarmBlobCacheTarget {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Index(name) => write!(f, "INDEX {name}"),
+            Self::Columns(columns) => write!(f, "COLUMN {}", display_comma_separated(columns)),
+            Self::AllColumns => write!(f, "COLUMN *"),
+        }
     }
 }
