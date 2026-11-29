@@ -19,8 +19,8 @@
 
 use sqlparser::ast::{
     BinaryOperator, CastKind, ColumnOption, CreateTable, CreateTableOptions, DataType, Expr, Ident,
-    IndexOption, IndexType, JsonKeyAccessKind, OrderBySort, SingleStoreKey, SqlOption, Statement,
-    TableConstraint, Value,
+    IndexOption, IndexType, JsonKeyAccessKind, OnInsert, OrderBySort, SingleStoreKey, SqlOption,
+    Statement, TableConstraint, Value,
 };
 use sqlparser::dialect::{
     dialect_from_str, Dialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SingleStoreDialect,
@@ -71,6 +71,8 @@ fn dialect_methods_singlestore_only() {
     assert!(d.supports_vector_and_multi_value_indexes());
     assert!(!MySqlDialect {}.supports_vector_and_multi_value_indexes());
     assert!(d.supports_fulltext_version());
+    assert!(d.supports_on_duplicate_key_delete());
+    assert!(!MySqlDialect {}.supports_on_duplicate_key_delete());
     assert!(!MySqlDialect {}.supports_autostats_table_options());
     assert!(!MySqlDialect {}.supports_columnstore_keys());
     assert!(!MySqlDialect {}.supports_match_table_against());
@@ -1363,4 +1365,63 @@ fn columns_named_vector_or_multi_still_parse() {
     let table = create_table("CREATE TABLE t (vector INT, multi INT, `fulltext` INT)");
     assert_eq!(table.columns.len(), 3);
     assert!(table.constraints.is_empty());
+}
+
+#[test]
+fn parse_on_duplicate_key_delete() {
+    let sql = "INSERT INTO t (a, b) VALUES (1, 2) ON DUPLICATE KEY DELETE WHEN b + VALUES(b) <= 0 ELSE UPDATE b = b + 1, c = 2";
+    match singlestore().verified_stmt(sql) {
+        Statement::Insert(insert) => match insert.on {
+            Some(OnInsert::DuplicateKeyDelete { when, else_update }) => {
+                assert!(matches!(when, Expr::BinaryOp { .. }));
+                assert_eq!(else_update.len(), 2);
+            }
+            other => panic!("expected DELETE WHEN, got {other:?}"),
+        },
+        other => panic!("expected INSERT, got {other:?}"),
+    }
+    singlestore().verified_stmt(
+        "INSERT INTO t SELECT a, b FROM u ON DUPLICATE KEY DELETE WHEN a = 1 ELSE UPDATE b = 2",
+    );
+    singlestore()
+        .verified_stmt("INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY UPDATE a = VALUES(a)");
+}
+
+#[test]
+fn on_duplicate_key_delete_when_case_with_its_own_else() {
+    let sql = "INSERT INTO t (id, d) VALUES (1, 2) ON DUPLICATE KEY DELETE WHEN CASE WHEN d > 5 THEN 1 ELSE 0 END ELSE UPDATE d = 1";
+    match singlestore().verified_stmt(sql) {
+        Statement::Insert(insert) => match insert.on {
+            Some(OnInsert::DuplicateKeyDelete { when, else_update }) => {
+                assert!(matches!(when, Expr::Case { .. }));
+                assert_eq!(else_update.len(), 1);
+            }
+            other => panic!("expected ON DUPLICATE KEY DELETE, got {other:?}"),
+        },
+        other => panic!("expected INSERT, got {other:?}"),
+    }
+    singlestore().verified_stmt(
+        "INSERT INTO t (id, d) SELECT a, b FROM s ON DUPLICATE KEY DELETE WHEN d IS NULL ELSE UPDATE d = VALUES(d)",
+    );
+}
+
+#[test]
+fn on_duplicate_key_delete_errors() {
+    for sql in [
+        "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE",
+        "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE WHEN a = 1",
+        "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE WHEN a = 1 ELSE",
+        "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE WHEN a = 1 ELSE UPDATE",
+        "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE ELSE UPDATE a = 1",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    Parser::parse_sql(
+        &MySqlDialect {},
+        "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE WHEN a = 1 ELSE UPDATE a = 2",
+    )
+    .unwrap_err();
 }

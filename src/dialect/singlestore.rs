@@ -270,6 +270,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_on_duplicate_key_delete(&self) -> bool {
+        true
+    }
+
     fn parse_column_option(
         &self,
         parser: &mut Parser,
