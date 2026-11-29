@@ -1162,6 +1162,8 @@ pub trait Dialect: Debug + Any {
             }
             Token::DoubleColon
             | Token::QuestionDoubleColon
+            | Token::DoubleColonDollar
+            | Token::DoubleColonPercent
             | Token::ColonGt
             | Token::BangColonGt
             | Token::ExclamationMark
@@ -1529,6 +1531,14 @@ pub trait Dialect: Debug + Any {
 
     /// Returns true if the dialect supports `a!` expressions
     fn supports_factorial_operator(&self) -> bool {
+        false
+    }
+
+    /// Returns true if `<expr>::<key>`, `<expr>::$<key>` and `<expr>::%<key>`
+    /// access JSON keys instead of casting.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/json-functions/)
+    fn supports_json_colon_operators(&self) -> bool {
         false
     }
 

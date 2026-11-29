@@ -17,7 +17,7 @@
 
 //! Test SQL syntax, specific to [sqlparser::dialect::SingleStoreDialect].
 
-use sqlparser::ast::{BinaryOperator, CastKind, DataType, Expr, Value};
+use sqlparser::ast::{BinaryOperator, CastKind, DataType, Expr, Ident, JsonKeyAccessKind, Value};
 use sqlparser::dialect::{
     dialect_from_str, Dialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SingleStoreDialect,
 };
@@ -57,6 +57,8 @@ fn dialect_methods_singlestore_only() {
     let d: &dyn Dialect = &SingleStoreDialect {};
     assert!(d.supports_colon_gt_cast());
     assert!(!MySqlDialect {}.supports_colon_gt_cast());
+    assert!(d.supports_json_colon_operators());
+    assert!(!MySqlDialect {}.supports_json_colon_operators());
 }
 
 #[test]
@@ -252,4 +254,192 @@ fn colon_gt_is_not_enabled_elsewhere() {
             );
         }
     }
+}
+
+#[test]
+fn parse_json_key_access() {
+    singlestore().verified_stmt("SELECT j::a FROM t");
+    singlestore().verified_stmt("SELECT j::$a FROM t");
+    singlestore().verified_stmt("SELECT j::%a FROM t");
+    singlestore().one_statement_parses_to("SELECT j ::$a", "SELECT j::$a");
+
+    match singlestore().verified_expr("j::$a") {
+        Expr::JsonKeyAccess { value, kind, key } => {
+            assert_eq!(*value, Expr::Identifier(Ident::new("j")));
+            assert_eq!(kind, JsonKeyAccessKind::Text);
+            assert_eq!(key, Ident::new("a"));
+        }
+        other => panic!("expected json key access, got {other:?}"),
+    }
+    match singlestore().verified_expr("j::%a") {
+        Expr::JsonKeyAccess { kind, .. } => assert_eq!(kind, JsonKeyAccessKind::Double),
+        other => panic!("expected json key access, got {other:?}"),
+    }
+    match singlestore().verified_expr("j::a") {
+        Expr::JsonKeyAccess { kind, .. } => assert_eq!(kind, JsonKeyAccessKind::Json),
+        other => panic!("expected json key access, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_json_key_access_chains() {
+    singlestore().verified_stmt("SELECT j::a::b::$c FROM t");
+    singlestore().verified_stmt("SELECT models::`0`::$model FROM t");
+    singlestore().verified_stmt("SELECT t.j::a::%b FROM t");
+    singlestore().verified_stmt("SELECT j::a :> INT FROM t");
+    singlestore().verified_stmt("SELECT j::$a :> DECIMAL(10,2) FROM t");
+
+    match singlestore().verified_expr("j::a::$b") {
+        Expr::JsonKeyAccess { value, kind, key } => {
+            assert_eq!(kind, JsonKeyAccessKind::Text);
+            assert_eq!(key, Ident::new("b"));
+            assert!(matches!(*value, Expr::JsonKeyAccess { .. }));
+        }
+        other => panic!("expected json key access, got {other:?}"),
+    }
+}
+
+#[test]
+fn json_key_access_binds_tighter_than_plus() {
+    match singlestore().verified_expr("a + j::%k") {
+        Expr::BinaryOp { op, right, .. } => {
+            assert_eq!(op, BinaryOperator::Plus);
+            assert!(matches!(*right, Expr::JsonKeyAccess { .. }));
+        }
+        other => panic!("expected binary op, got {other:?}"),
+    }
+}
+
+#[test]
+fn json_key_access_in_clauses() {
+    singlestore().verified_stmt("SELECT a FROM t WHERE j::$a = 'x' ORDER BY j::%b DESC");
+    singlestore().verified_stmt("SELECT j::$a, COUNT(*) FROM t GROUP BY j::$a");
+}
+
+#[test]
+fn json_and_cast_operators_without_whitespace() {
+    singlestore().one_statement_parses_to(
+        "SELECT a::b:>JSON, a::$s:>CHAR(1), a::%n!:>INT FROM j",
+        "SELECT a::b :> JSON, a::$s :> CHAR(1), a::%n !:> INT FROM j",
+    );
+}
+
+#[test]
+fn json_double_access_versus_modulo() {
+    match singlestore().expr_parses_to("a::%n%2", "a::%n % 2") {
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Modulo,
+            ..
+        } => assert!(matches!(
+            *left,
+            Expr::JsonKeyAccess {
+                kind: JsonKeyAccessKind::Double,
+                ..
+            }
+        )),
+        other => panic!("expected modulo, got {other:?}"),
+    }
+    match singlestore().expr_parses_to("a::b%c", "a::b % c") {
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Modulo,
+            ..
+        } => assert!(matches!(
+            *left,
+            Expr::JsonKeyAccess {
+                kind: JsonKeyAccessKind::Json,
+                ..
+            }
+        )),
+        other => panic!("expected modulo, got {other:?}"),
+    }
+}
+
+#[test]
+fn json_key_access_allows_whitespace_and_comments_before_the_key() {
+    for sql in [
+        "SELECT a :: b FROM j",
+        "SELECT a::\nb FROM j",
+        "SELECT a::/* c */b FROM j",
+    ] {
+        singlestore().one_statement_parses_to(sql, "SELECT a::b FROM j");
+    }
+    singlestore().one_statement_parses_to("SELECT a::$ s FROM j", "SELECT a::$s FROM j");
+    singlestore().one_statement_parses_to(
+        "SELECT j.a::b, j . a :: b FROM j",
+        "SELECT j.a::b, j.a::b FROM j",
+    );
+}
+
+#[test]
+fn json_key_access_backtick_keys() {
+    singlestore().verified_stmt(
+        "SELECT a::arr::`0` + a::arr::`1`, a::`b`::%`c`, a::`key with space` FROM j",
+    );
+    singlestore()
+        .parse_sql_statements("SELECT a::arr::0 FROM j")
+        .unwrap_err();
+}
+
+#[test]
+fn unary_minus_applies_to_the_whole_json_access() {
+    match singlestore().verified_expr("-a::%n") {
+        Expr::UnaryOp {
+            op: sqlparser::ast::UnaryOperator::Minus,
+            expr,
+        } => assert!(matches!(*expr, Expr::JsonKeyAccess { .. })),
+        other => panic!("expected unary minus, got {other:?}"),
+    }
+}
+
+#[test]
+fn update_json_key() {
+    let sql = "UPDATE j SET a::$s = 'y', a::%n = 1.5, a::b::c = 8, id = 2 WHERE a::%n > 0";
+    match singlestore().verified_stmt(sql) {
+        sqlparser::ast::Statement::Update(update) => {
+            let targets: Vec<String> = update
+                .assignments
+                .iter()
+                .map(|assignment| assignment.target.to_string())
+                .collect();
+            assert_eq!(targets, ["a::$s", "a::%n", "a::b::c", "id"]);
+            assert!(matches!(
+                update.assignments[0].target,
+                sqlparser::ast::AssignmentTarget::JsonKeyAccess(_)
+            ));
+            assert!(matches!(
+                update.assignments[3].target,
+                sqlparser::ast::AssignmentTarget::ColumnName(_)
+            ));
+        }
+        other => panic!("expected UPDATE, got {other:?}"),
+    }
+    singlestore().verified_stmt("UPDATE j SET a::arr::`0` = 99");
+    singlestore().verified_stmt("UPDATE t SET t.a::n = 3 WHERE id = 1");
+    singlestore()
+        .parse_sql_statements("UPDATE j SET a:: = 1")
+        .unwrap_err();
+}
+
+#[test]
+fn json_key_access_errors() {
+    for sql in [
+        "SELECT j::",
+        "SELECT j::$",
+        "SELECT j::%",
+        "SELECT j::$1",
+        "SELECT j::$'a'",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+}
+
+#[test]
+fn modulo_and_other_percent_unaffected() {
+    singlestore().verified_stmt("SELECT a % b FROM t");
+    singlestore().verified_stmt("SELECT '%' FROM t");
 }

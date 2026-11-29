@@ -159,6 +159,10 @@ pub enum Token {
     DoubleColon,
     /// QuestionDoubleColon `?::` (shorthand for `TRY_CAST` in Databricks)
     QuestionDoubleColon,
+    /// DoubleColonDollar `::$` (JSON key access returning text in SingleStore)
+    DoubleColonDollar,
+    /// DoubleColonPercent `::%` (JSON key access returning a double in SingleStore)
+    DoubleColonPercent,
     /// ColonGt `:>` (cast operator in SingleStore)
     ColonGt,
     /// BangColonGt `!:>` (forced cast operator in SingleStore)
@@ -352,6 +356,8 @@ impl fmt::Display for Token {
             Token::Colon => f.write_str(":"),
             Token::DoubleColon => f.write_str("::"),
             Token::QuestionDoubleColon => f.write_str("?::"),
+            Token::DoubleColonDollar => f.write_str("::$"),
+            Token::DoubleColonPercent => f.write_str("::%"),
             Token::ColonGt => f.write_str(":>"),
             Token::BangColonGt => f.write_str("!:>"),
             Token::Assignment => f.write_str(":="),
@@ -1941,6 +1947,20 @@ impl<'a> Tokenizer<'a> {
                         }
                         _ => self.start_binop(chars, ">", Token::Gt),
                     }
+                }
+                ':' if self.dialect.supports_json_colon_operators()
+                    && chars.peekable.clone().take(3).eq("::$".chars()) =>
+                {
+                    chars.next();
+                    chars.next();
+                    self.consume_and_return(chars, Token::DoubleColonDollar)
+                }
+                ':' if self.dialect.supports_json_colon_operators()
+                    && chars.peekable.clone().take(3).eq("::%".chars()) =>
+                {
+                    chars.next();
+                    chars.next();
+                    self.consume_and_return(chars, Token::DoubleColonPercent)
                 }
                 ':' => {
                     chars.next();
