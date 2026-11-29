@@ -23765,3 +23765,23 @@ fn parse_try_cast_shortcut() {
     dialects.one_statement_parses_to("SELECT ? ::INT", "SELECT ?::INT");
     dialects.verified_stmt("SELECT v:items[0].price?::DECIMAL(10,2)");
 }
+
+#[test]
+fn parse_quantified_comparison_with_arbitrary_operator() {
+    let supported =
+        all_dialects_where(|d| d.supports_arbitrary_operator_in_quantified_comparison());
+    supported.verified_stmt("SELECT a @@ ANY(b)");
+    supported.verified_stmt("SELECT a + ALL(SELECT b FROM t)");
+    supported.verified_stmt("SELECT 'abc' % SOME(ARRAY['abd'])");
+
+    // ClickHouse, Spark and Databricks read `any(b)` here as an aggregate call.
+    let unsupported =
+        all_dialects_where(|d| !d.supports_arbitrary_operator_in_quantified_comparison());
+    assert_eq!(
+        unsupported
+            .parse_sql_statements("SELECT a + any(b) FROM t")
+            .unwrap_err()
+            .to_string(),
+        "sql parser error: Expected one of [=, >, <, =>, =<, !=, ~, ~*, !~, !~*, ~~, ~~*, !~~, !~~*] as comparison operator, found: +"
+    );
+}

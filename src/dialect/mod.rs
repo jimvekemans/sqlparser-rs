@@ -1454,6 +1454,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if any binary operator may precede `ANY`, `SOME` or `ALL`, as in `a @@ ANY(b)`.
+    ///
+    /// <https://www.postgresql.org/docs/current/functions-comparisons.html>
+    fn supports_arbitrary_operator_in_quantified_comparison(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports nested comments
     /// e.g. `/* /* nested */ */`
     fn supports_nested_comments(&self) -> bool {

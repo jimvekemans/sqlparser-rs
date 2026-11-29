@@ -189,6 +189,10 @@ impl Dialect for GenericDialect {
         true
     }
 
+    fn supports_arbitrary_operator_in_quantified_comparison(&self) -> bool {
+        true
+    }
+
     fn supports_singular_value_keyword(&self) -> bool {
         true
     }
