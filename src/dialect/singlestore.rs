@@ -258,7 +258,7 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
-    fn supports_autostats_table_options(&self) -> bool {
+    fn supports_columnstore_table_options(&self) -> bool {
         true
     }
 
@@ -271,6 +271,18 @@ impl Dialect for SingleStoreDialect {
     }
 
     fn supports_on_duplicate_key_delete(&self) -> bool {
+        true
+    }
+
+    fn supports_alter_table_extensions(&self) -> bool {
+        true
+    }
+
+    fn supports_optimize_table_modes(&self) -> bool {
+        true
+    }
+
+    fn supports_optimize_table(&self) -> bool {
         true
     }
 
