@@ -410,6 +410,9 @@ impl Spanned for Statement {
             }
             Statement::CreateOperatorClass(create_operator_class) => create_operator_class.span(),
             Statement::CreateTextSearch(create_text_search) => create_text_search.span(),
+            Statement::SingleStoreLoadData(_) => Span::empty(),
+            Statement::CreatePipeline(_) => Span::empty(),
+            Statement::Pipeline(_) => Span::empty(),
             Statement::AlterTable(alter_table) => alter_table.span(),
             Statement::AlterIndex { name, operation } => name.span().union(&operation.span()),
             Statement::AlterView(alter_view) => alter_view.span(),

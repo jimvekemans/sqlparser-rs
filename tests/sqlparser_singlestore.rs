@@ -18,11 +18,15 @@
 //! Test SQL syntax, specific to [sqlparser::dialect::SingleStoreDialect].
 
 use sqlparser::ast::{
-    AlterTable, AlterTableOperation, AlterTableType, BinaryOperator, CastKind, ColumnOption,
-    CreateTable, CreateTableOptions, DataType, Expr, Ident, IndexOption, IndexType,
-    JsonKeyAccessKind, OnInsert, OptimizeMode, OrderBySort, SingleStoreKey, SqlOption, Statement,
-    TableConstraint, Value, WarmBlobCacheTarget,
+    AlterPipelineOperation, AlterTable, AlterTableOperation, AlterTableType, BinaryOperator,
+    CastKind, ColumnOption, CreatePipeline, CreateTable, CreateTableOptions, DataType, Expr, Ident,
+    IndexOption, IndexType, JsonKeyAccessKind, LoadDataColumn, LoadDataCompression,
+    LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource, LoadDataSourceKind,
+    LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption, PipelineSetting,
+    PipelineStatement, PipelineTarget, SingleStoreKey, SingleStoreLoadData, SkipErrorKind,
+    SqlOption, Statement, TableConstraint, Value, WarmBlobCacheTarget,
 };
+use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
     dialect_from_str, Dialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SingleStoreDialect,
 };
@@ -1656,4 +1660,701 @@ fn optimize_table_errors() {
         );
     }
     Parser::parse_sql(&MySqlDialect {}, "OPTIMIZE TABLE t FLUSH").unwrap_err();
+}
+
+fn load_data(sql: &str) -> SingleStoreLoadData {
+    match singlestore().verified_stmt(sql) {
+        Statement::SingleStoreLoadData(load) => load,
+        other => panic!("expected LOAD DATA, got {other:?}"),
+    }
+}
+
+fn pipeline(sql: &str) -> CreatePipeline {
+    match singlestore().verified_stmt(sql) {
+        Statement::CreatePipeline(create) => create,
+        other => panic!("expected CREATE PIPELINE, got {other:?}"),
+    }
+}
+
+fn pipeline_statement(sql: &str) -> PipelineStatement {
+    match singlestore().verified_stmt(sql) {
+        Statement::Pipeline(statement) => statement,
+        other => panic!("expected a pipeline statement, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_load_data_csv() {
+    let load = load_data(
+        "LOAD DATA LOCAL INFILE 'orders.csv' SKIP DUPLICATE KEY ERRORS INTO TABLE orders FIELDS TERMINATED BY ',' ERRORS HANDLE 'orders_errors'",
+    );
+    assert_eq!(
+        load.source,
+        LoadDataSource::Infile {
+            local: true,
+            path: "orders.csv".into()
+        }
+    );
+    assert_eq!(
+        load.error_mode,
+        Some(LoadDataErrorMode::Skip(SkipErrorKind::DuplicateKey))
+    );
+    assert_eq!(load.errors_handle.as_deref(), Some("orders_errors"));
+    match &load.target {
+        LoadDataTarget::Table(name) => assert_eq!(name.to_string(), "orders"),
+        other => panic!("expected table, got {other:?}"),
+    }
+    match load.format {
+        LoadDataFormat::Csv(options) => {
+            let fields = options.fields.expect("fields");
+            assert_eq!(fields.terminated_by.as_deref(), Some(","));
+            assert!(!fields.columns_keyword);
+        }
+        other => panic!("expected CSV, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_load_data_csv_options() {
+    let load = load_data(
+        r#"LOAD DATA LOCAL INFILE 'sales.csv' INTO TABLE sales CHARACTER SET utf8 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '"' ESCAPED BY '\\' LINES STARTING BY 'x' TERMINATED BY '\n' TRAILING NULLCOLS NULL DEFINED BY 'NULL' OPTIONALLY ENCLOSED IGNORE 1 LINES (@id, amount) SET sale_id = @id WHERE amount > 0 MAX_ERRORS 50"#,
+    );
+    assert_eq!(load.character_set, Some(Ident::new("utf8")));
+    assert_eq!(load.columns.len(), 2);
+    assert_eq!(load.columns[0].target, Ident::new("@id"));
+    assert_eq!(load.set.len(), 1);
+    assert!(load.selection.is_some());
+    assert_eq!(load.max_errors, Some(50));
+    match load.format {
+        LoadDataFormat::Csv(options) => {
+            let fields = options.fields.expect("fields");
+            assert!(fields.optionally_enclosed);
+            assert_eq!(fields.enclosed_by.as_deref(), Some("\""));
+            assert_eq!(fields.escaped_by.as_deref(), Some("\\"));
+            let lines = options.lines.expect("lines");
+            assert_eq!(lines.terminated_by.as_deref(), Some("\n"));
+            assert_eq!(lines.starting_by.as_deref(), Some("x"));
+            assert!(options.trailing_nullcols);
+            let null = options.null_defined_by.expect("null defined by");
+            assert!(null.optionally_enclosed);
+            assert_eq!(options.ignore_lines, Some(1));
+        }
+        other => panic!("expected CSV, got {other:?}"),
+    }
+    singlestore().verified_stmt("LOAD DATA INFILE 'f' INTO TABLE t COLUMNS TERMINATED BY ';'");
+    singlestore().verified_stmt("LOAD DATA INFILE 'f' INTO TABLE t");
+    singlestore().verified_stmt("LOAD DATA INFILE 'f' INTO TABLE t (a, b)");
+}
+
+#[test]
+fn parse_load_data_set_with_functions() {
+    singlestore().verified_stmt(
+        "LOAD DATA LOCAL INFILE '/tmp/products.csv' INTO TABLE products FIELDS TERMINATED BY ',' (@id, @name, @cat) SET product_id = @id, product_name = UPPER(TRIM(@name)), category = LOWER(TRIM(@cat))",
+    );
+}
+
+#[test]
+fn parse_load_data_error_modes() {
+    for (sql, mode) in [
+        (
+            "LOAD DATA INFILE 'f' REPLACE INTO TABLE t",
+            LoadDataErrorMode::Replace,
+        ),
+        (
+            "LOAD DATA INFILE 'f' IGNORE INTO TABLE t",
+            LoadDataErrorMode::Ignore,
+        ),
+        (
+            "LOAD DATA INFILE 'f' SKIP ALL ERRORS INTO TABLE t",
+            LoadDataErrorMode::Skip(SkipErrorKind::All),
+        ),
+        (
+            "LOAD DATA INFILE 'f' SKIP CONSTRAINT ERRORS INTO TABLE t",
+            LoadDataErrorMode::Skip(SkipErrorKind::Constraint),
+        ),
+        (
+            "LOAD DATA INFILE 'f' SKIP PARSER ERRORS INTO TABLE t",
+            LoadDataErrorMode::Skip(SkipErrorKind::Parser),
+        ),
+    ] {
+        assert_eq!(load_data(sql).error_mode, Some(mode), "{sql}");
+    }
+}
+
+#[test]
+fn parse_load_data_json_mapping() {
+    let load = load_data(
+        "LOAD DATA LOCAL INFILE 'events.json' INTO TABLE events FORMAT JSON (event_type <- event_type, user_id <- user_id, page <- details::page, rest <- % DEFAULT NULL)",
+    );
+    assert_eq!(load.format, LoadDataFormat::Json { bson: false });
+    assert!(!load.columns_before_format);
+    assert_eq!(load.columns.len(), 4);
+    assert_eq!(
+        load.columns[2],
+        LoadDataColumn {
+            target: Ident::new("page"),
+            source: Some(LoadDataPath {
+                percent: false,
+                keys: vec![Ident::new("details"), Ident::new("page")],
+            }),
+            default: None,
+        }
+    );
+    assert_eq!(
+        load.columns[3].source,
+        Some(LoadDataPath {
+            percent: true,
+            keys: vec![]
+        })
+    );
+    assert!(load.columns[3].default.is_some());
+    singlestore().verified_stmt("LOAD DATA INFILE 'f' INTO TABLE t FORMAT BSON (a <- b)");
+    singlestore().verified_stmt("LOAD DATA INFILE 'f' INTO TABLE t FORMAT JSON (a <- %::x::y)");
+    singlestore().verified_stmt("LOAD DATA INFILE 'f' INTO TABLE t FORMAT JSON (`a` <- `k`::`v`)");
+}
+
+#[test]
+fn parse_load_data_parquet_and_cloud_sources() {
+    let load = load_data(
+        r#"LOAD DATA S3 'my-bucket/orders/' CONFIG '{"region":"us-east-1"}' CREDENTIALS '{"aws_access_key_id":"<id>"}' INTO TABLE orders (`id` <- %::id, `amount` <- % DEFAULT NULL) FORMAT PARQUET"#,
+    );
+    assert!(load.columns_before_format);
+    assert_eq!(load.format, LoadDataFormat::Parquet { timezone: None });
+    match &load.source {
+        LoadDataSource::Cloud {
+            kind,
+            location,
+            config,
+            credentials,
+        } => {
+            assert_eq!(*kind, LoadDataSourceKind::S3);
+            assert_eq!(location, "my-bucket/orders/");
+            assert_eq!(config.as_deref(), Some(r#"{"region":"us-east-1"}"#));
+            assert!(credentials.is_some());
+        }
+        other => panic!("expected cloud source, got {other:?}"),
+    }
+    singlestore().one_statement_parses_to(
+        "LOAD DATA S3 'b' CREDENTIALS '{}' CONFIG '{}' INTO TABLE t FORMAT PARQUET",
+        "LOAD DATA S3 'b' CONFIG '{}' CREDENTIALS '{}' INTO TABLE t FORMAT PARQUET",
+    );
+    singlestore()
+        .verified_stmt("LOAD DATA LINK my_link 'bucket/path' INTO TABLE t (a <- %) FORMAT PARQUET");
+    singlestore().verified_stmt(
+        "LOAD DATA GCS 'b' CREDENTIALS '{}' INTO TABLE t FORMAT PARQUET (a <- %) TIMEZONE 'UTC'",
+    );
+    singlestore().verified_stmt("LOAD DATA AZURE 'c' INTO TABLE t FORMAT ICEBERG (a <- %)");
+    singlestore().verified_stmt("LOAD DATA HDFS 'hdfs://h:9000/d' INTO TABLE t");
+}
+
+#[test]
+fn parse_load_data_compression_and_avro() {
+    let load = load_data("LOAD DATA LOCAL INFILE 'f.gz' COMPRESSION GZIP INTO TABLE t");
+    assert_eq!(load.compression, Some(LoadDataCompression::Gzip));
+    for algo in ["AUTO", "NONE", "LZ4"] {
+        singlestore().verified_stmt(&format!(
+            "LOAD DATA INFILE 'f' COMPRESSION {algo} INTO TABLE t"
+        ));
+    }
+    let load = load_data(
+        "LOAD DATA INFILE 'f' INTO TABLE t FORMAT AVRO SCHEMA REGISTRY 'host:8081' (a <- b) SCHEMA '{}'",
+    );
+    assert_eq!(
+        load.format,
+        LoadDataFormat::Avro {
+            schema_registry: Some("host:8081".into()),
+            schema: Some("{}".into())
+        }
+    );
+}
+
+#[test]
+fn load_data_errors() {
+    for sql in [
+        "LOAD DATA INFILE 'f'",
+        "LOAD DATA INFILE 'f' INTO t",
+        "LOAD DATA INFILE INTO TABLE t",
+        "LOAD DATA LOCAL 'f' INTO TABLE t",
+        "LOAD DATA INFILE 'f' SKIP ERRORS INTO TABLE t",
+        "LOAD DATA INFILE 'f' SKIP DUPLICATE ERRORS INTO TABLE t",
+        "LOAD DATA INFILE 'f' COMPRESSION ZIP INTO TABLE t",
+        "LOAD DATA INFILE 'f' INTO TABLE t FORMAT XML",
+        "LOAD DATA INFILE 'f' INTO TABLE t FORMAT JSON (a <-)",
+        "LOAD DATA INFILE 'f' INTO TABLE t FORMAT JSON (a < b)",
+        "LOAD DATA INFILE 'f' INTO TABLE t (a,)",
+        "LOAD DATA INFILE 'f' INTO TABLE t IGNORE LINES",
+        "LOAD DATA INFILE 'f' INTO TABLE t MAX_ERRORS",
+        "LOAD DATA INFILE 'f' INTO TABLE t ERRORS HANDLE",
+        "LOAD DATA INFILE 'f' INTO PROCEDURE p",
+        "LOAD DATA S3 INTO TABLE t",
+        "LOAD DATA INFILE 'f' INTO TABLE t FIELDS TERMINATED BY",
+        "LOAD DATA INFILE 'f' INTO TABLE t extra",
+        "LOAD DATA INFILE 'f' BATCH_INTERVAL 5 INTO TABLE t",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+}
+
+#[test]
+fn load_data_not_enabled_elsewhere() {
+    Parser::parse_sql(&MySqlDialect {}, "LOAD DATA INFILE 'f' INTO TABLE t").unwrap_err();
+    Parser::parse_sql(&GenericDialect {}, "LOAD DATA S3 'b' INTO TABLE t").unwrap_err();
+    // Hive's LOAD DATA INPATH keeps working in Hive, and is untouched here.
+    Parser::parse_sql(
+        &HiveDialect {},
+        "LOAD DATA LOCAL INPATH '/tmp/x' INTO TABLE t",
+    )
+    .expect("Hive LOAD DATA");
+}
+
+#[test]
+fn parse_create_pipeline_kafka() {
+    let create = pipeline("CREATE PIPELINE pipeline_name AS LOAD DATA KAFKA 'host.example.com/my-topic' INTO TABLE table_name");
+    assert!(!create.or_replace && !create.aggregator && !create.if_not_exists);
+    assert_eq!(create.name.to_string(), "pipeline_name");
+    match &create.load_data.source {
+        LoadDataSource::Cloud { kind, location, .. } => {
+            assert_eq!(*kind, LoadDataSourceKind::Kafka);
+            assert_eq!(location, "host.example.com/my-topic");
+        }
+        other => panic!("expected kafka source, got {other:?}"),
+    }
+    let create = pipeline(
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 'h/t' INTO TABLE t FORMAT JSON (col_a <- json_a) KAFKA KEY (col_b <- json_b)",
+    );
+    assert_eq!(create.load_data.columns.len(), 1);
+    assert_eq!(create.load_data.kafka_key.len(), 1);
+    singlestore().verified_stmt(
+        r#"CREATE PIPELINE p AS LOAD DATA KAFKA 'h/test' CONFIG '{"sasl.username":"K"}' CREDENTIALS '{"sasl.password":"S"}' INTO TABLE t"#,
+    );
+}
+
+#[test]
+fn parse_create_pipeline_s3_json() {
+    singlestore().verified_stmt(
+        r#"CREATE PIPELINE jtest AS LOAD DATA S3 's3://bucket/f.json' CONFIG '{"region":"us-west-2"}' CREDENTIALS '{"aws_access_key_id":"i","aws_secret_access_key":"s"}' INTO TABLE keypairs FORMAT JSON (`key` <- keypairs::`key`, `value` <- keypairs::`value`)"#,
+    );
+}
+
+#[test]
+fn parse_create_pipeline_fs_csv() {
+    singlestore().verified_stmt(
+        "CREATE PIPELINE order_load AS LOAD DATA FS '/pipeline_test_infile/' INTO TABLE orders FIELDS TERMINATED BY ',' (ID, @del_t1, @del_t2) SET del_t1 = IF(@del_t1 = 'NULL', NULL, @del_t1), del_t2 = IF(@del_t2 = 'NULL', NULL, @del_t2)",
+    );
+}
+
+#[test]
+fn parse_create_pipeline_modifiers_and_options() {
+    let create = pipeline(
+        "CREATE OR REPLACE AGGREGATOR PIPELINE p AS LOAD DATA S3 'b' CREDENTIALS '{}' BATCH_INTERVAL 500 MAX_PARTITIONS_PER_BATCH 4 MAX_RETRIES_PER_BATCH_PARTITION 2 MAX_OFFSETS_PER_BATCH_PARTITION 100 RESOURCE POOL rp DISABLE OUT_OF_ORDER OPTIMIZATION WITH TRANSFORM ('http://x/t.tar.gz', 'run.py', '') SKIP PARSER ERRORS STOP_ON_ERROR ON INTO TABLE t",
+    );
+    assert!(create.or_replace && create.aggregator);
+    assert_eq!(
+        create.load_data.pipeline_options,
+        vec![
+            PipelineOption::BatchInterval(500),
+            PipelineOption::MaxPartitionsPerBatch(4),
+            PipelineOption::MaxRetriesPerBatchPartition(2),
+            PipelineOption::MaxOffsetsPerBatchPartition(100),
+            PipelineOption::ResourcePool(Ident::new("rp")),
+            PipelineOption::OutOfOrderOptimization(false),
+            PipelineOption::WithTransform(vec![
+                "http://x/t.tar.gz".into(),
+                "run.py".into(),
+                String::new()
+            ]),
+        ]
+    );
+    assert_eq!(
+        create.load_data.error_mode,
+        Some(LoadDataErrorMode::Skip(SkipErrorKind::Parser))
+    );
+    assert_eq!(create.load_data.stop_on_error, Some(true));
+    let create = pipeline("CREATE PIPELINE IF NOT EXISTS p AS LOAD DATA KAFKA 't' ENABLE OUT_OF_ORDER OPTIMIZATION INTO TABLE t");
+    assert!(create.if_not_exists);
+    assert_eq!(
+        create.load_data.pipeline_options,
+        vec![PipelineOption::OutOfOrderOptimization(true)]
+    );
+}
+
+#[test]
+fn parse_create_pipeline_into_procedure_and_upsert() {
+    let create =
+        pipeline("CREATE PIPELINE p AS LOAD DATA KAFKA 't' INTO PROCEDURE sp FORMAT JSON (a <- b)");
+    match create.load_data.target {
+        LoadDataTarget::Procedure(name) => assert_eq!(name.to_string(), "sp"),
+        other => panic!("expected procedure, got {other:?}"),
+    }
+    singlestore().verified_stmt(
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' INTO TABLE t FORMAT JSON (a <- a, b <- b) ON DUPLICATE KEY UPDATE b = VALUES(b)",
+    );
+    singlestore().verified_stmt(
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' INTO TABLE t FORMAT JSON (a <- a) SET c = pipeline_batch_id() ON DUPLICATE KEY DELETE WHEN a = 1 ELSE UPDATE c = 2",
+    );
+}
+
+#[test]
+fn create_pipeline_errors() {
+    for sql in [
+        "CREATE PIPELINE AS LOAD DATA KAFKA 't' INTO TABLE t",
+        "CREATE PIPELINE p LOAD DATA KAFKA 't' INTO TABLE t",
+        "CREATE PIPELINE p AS KAFKA 't' INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't'",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' INTO TABLE",
+        "CREATE OR REPLACE PIPELINE IF NOT EXISTS p AS LOAD DATA KAFKA 't' INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' BATCH_INTERVAL INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' BATCH_INTERVAL abc INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' RESOURCE INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' WITH TRANSFORM INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' STOP_ON_ERROR MAYBE INTO TABLE t",
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' INTO TABLE t ON DUPLICATE KEY",
+        "CREATE AGGREGATOR p AS LOAD DATA KAFKA 't' INTO TABLE t",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    Parser::parse_sql(
+        &MySqlDialect {},
+        "CREATE PIPELINE p AS LOAD DATA KAFKA 't' INTO TABLE t",
+    )
+    .unwrap_err();
+}
+
+#[test]
+fn parse_start_stop_pipeline() {
+    assert_eq!(
+        pipeline_statement("START PIPELINE p"),
+        PipelineStatement::Start {
+            target: PipelineTarget::Named(Ident::new("p").into()),
+            if_not_running: false,
+            foreground: false,
+            limit_batches: None
+        }
+    );
+    assert_eq!(
+        pipeline_statement("START PIPELINE IF NOT RUNNING db.p FOREGROUND LIMIT 5 BATCHES"),
+        PipelineStatement::Start {
+            target: PipelineTarget::Named(vec![Ident::new("db"), Ident::new("p")].into()),
+            if_not_running: true,
+            foreground: true,
+            limit_batches: Some(5)
+        }
+    );
+    assert!(matches!(
+        pipeline_statement("START ALL PIPELINES"),
+        PipelineStatement::Start {
+            target: PipelineTarget::All,
+            ..
+        }
+    ));
+    assert!(matches!(
+        pipeline_statement("START FAILED PIPELINES"),
+        PipelineStatement::Start {
+            target: PipelineTarget::Failed,
+            ..
+        }
+    ));
+    assert_eq!(
+        pipeline_statement("STOP PIPELINE IF RUNNING p DETACH"),
+        PipelineStatement::Stop {
+            target: PipelineTarget::Named(Ident::new("p").into()),
+            if_running: true,
+            detach: true
+        }
+    );
+    singlestore().verified_stmt("STOP PIPELINE p");
+    singlestore().verified_stmt("STOP ALL PIPELINES");
+    // START TRANSACTION still reaches the regular parser
+    singlestore().verified_stmt("START TRANSACTION");
+}
+
+#[test]
+fn parse_drop_and_test_pipeline() {
+    assert_eq!(
+        pipeline_statement("DROP PIPELINE IF EXISTS p"),
+        PipelineStatement::Drop {
+            name: Ident::new("p").into(),
+            if_exists: true
+        }
+    );
+    singlestore().verified_stmt("DROP PIPELINE p");
+    assert_eq!(
+        pipeline_statement("TEST PIPELINE p LIMIT 10"),
+        PipelineStatement::Test {
+            name: Ident::new("p").into(),
+            limit: Some(10)
+        }
+    );
+    singlestore().verified_stmt("TEST PIPELINE p");
+    // regular DROP is untouched
+    singlestore().verified_stmt("DROP TABLE t");
+}
+
+#[test]
+fn parse_alter_pipeline() {
+    for (sql, op) in [
+        (
+            "ALTER PIPELINE p SET BATCH_INTERVAL 0",
+            AlterPipelineOperation::Set(PipelineSetting::Option(PipelineOption::BatchInterval(0))),
+        ),
+        (
+            "ALTER PIPELINE p SET OFFSETS EARLIEST",
+            AlterPipelineOperation::Set(PipelineSetting::OffsetsEarliest),
+        ),
+        (
+            "ALTER PIPELINE p SET OFFSETS LATEST",
+            AlterPipelineOperation::Set(PipelineSetting::OffsetsLatest),
+        ),
+        (
+            "ALTER PIPELINE p SET OFFSETS '{\"0\":5}'",
+            AlterPipelineOperation::Set(PipelineSetting::Offsets("{\"0\":5}".into())),
+        ),
+        (
+            "ALTER PIPELINE p SET CONFIG '{}'",
+            AlterPipelineOperation::Set(PipelineSetting::Config("{}".into())),
+        ),
+        (
+            "ALTER PIPELINE p SET CREDENTIALS '{}'",
+            AlterPipelineOperation::Set(PipelineSetting::Credentials("{}".into())),
+        ),
+        (
+            "ALTER PIPELINE p SET RESOURCE POOL rp",
+            AlterPipelineOperation::Set(PipelineSetting::Option(PipelineOption::ResourcePool(
+                Ident::new("rp"),
+            ))),
+        ),
+        (
+            "ALTER PIPELINE p DROP FILE 'my_file'",
+            AlterPipelineOperation::DropFile("my_file".into()),
+        ),
+        (
+            "ALTER PIPELINE p DROP PARTITION '3'",
+            AlterPipelineOperation::DropPartition("3".into()),
+        ),
+        (
+            "ALTER PIPELINE p DROP ORPHAN FILES",
+            AlterPipelineOperation::DropOrphanFiles,
+        ),
+        (
+            "ALTER PIPELINE p DROP ORPHAN PARTITIONS",
+            AlterPipelineOperation::DropOrphanPartitions,
+        ),
+        (
+            "ALTER PIPELINE p DISABLE OUT_OF_ORDER OPTIMIZATION",
+            AlterPipelineOperation::OutOfOrderOptimization(false),
+        ),
+        (
+            "ALTER PIPELINE p ENABLE OUT_OF_ORDER OPTIMIZATION",
+            AlterPipelineOperation::OutOfOrderOptimization(true),
+        ),
+    ] {
+        match pipeline_statement(sql) {
+            PipelineStatement::Alter { name, operations } => {
+                assert_eq!(name.to_string(), "p");
+                assert_eq!(operations, vec![op], "{sql}");
+            }
+            other => panic!("expected ALTER PIPELINE, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn load_data_arrows_and_string_escapes() {
+    singlestore().one_statement_parses_to(
+        "LOAD DATA INFILE '/x.json' INTO TABLE t (a<-a, b<-b::c) FORMAT JSON",
+        "LOAD DATA INFILE '/x.json' INTO TABLE t (a <- a, b <- b::c) FORMAT JSON",
+    );
+    singlestore().one_statement_parses_to(
+        r#"LOAD DATA INFILE '/x.csv' INTO TABLE t FIELDS TERMINATED BY "," ENCLOSED BY "'" LINES TERMINATED BY "\n""#,
+        r#"LOAD DATA INFILE '/x.csv' INTO TABLE t FIELDS TERMINATED BY ',' ENCLOSED BY '''' LINES TERMINATED BY '\n'"#,
+    );
+    singlestore().one_statement_parses_to(
+        r#"LOAD DATA INFILE '/x.csv' REPLACE INTO TABLE t FIELDS TERMINATED BY '\t' OPTIONALLY ENCLOSED BY '"' ESCAPED BY '\\' LINES TERMINATED BY '\r\n' STARTING BY '>' IGNORE 1 LINES"#,
+        r#"LOAD DATA INFILE '/x.csv' REPLACE INTO TABLE t FIELDS TERMINATED BY '\t' OPTIONALLY ENCLOSED BY '"' ESCAPED BY '\\' LINES STARTING BY '>' TERMINATED BY '\r\n' IGNORE 1 LINES"#,
+    );
+    singlestore().verified_stmt(
+        "LOAD DATA INFILE '/it''s.csv' INTO TABLE t FIELDS TERMINATED BY ',' ENCLOSED BY '''' ESCAPED BY ''",
+    );
+}
+
+#[test]
+fn load_data_hex_terminators() {
+    singlestore().one_statement_parses_to(
+        "LOAD DATA INFILE '/x.csv' INTO TABLE t FIELDS TERMINATED BY 0x09 ENCLOSED BY 0x22 ESCAPED BY 0x5c LINES TERMINATED BY 0x0a STARTING BY 0x3e",
+        r#"LOAD DATA INFILE '/x.csv' INTO TABLE t FIELDS TERMINATED BY '\t' ENCLOSED BY '"' ESCAPED BY '\\' LINES STARTING BY '>' TERMINATED BY '\n'"#,
+    );
+    singlestore().one_statement_parses_to(
+        "LOAD DATA INFILE '/x.csv' INTO TABLE t NULL DEFINED BY 0x00",
+        r#"LOAD DATA INFILE '/x.csv' INTO TABLE t NULL DEFINED BY '\0'"#,
+    );
+    singlestore()
+        .parse_sql_statements("LOAD DATA INFILE '/x.csv' INTO TABLE t FIELDS TERMINATED BY 0xff")
+        .unwrap_err();
+}
+
+#[test]
+fn load_data_format_csv() {
+    for sql in [
+        "LOAD DATA INFILE '/x' INTO TABLE t FORMAT CSV",
+        "LOAD DATA INFILE '/x' INTO TABLE t FORMAT CSV FIELDS TERMINATED BY ','",
+        "LOAD DATA INFILE '/x' INTO TABLE t FORMAT CSV (a, b)",
+        "LOAD DATA INFILE '/x' INTO TABLE t (a, b) FORMAT CSV FIELDS TERMINATED BY ','",
+        "CREATE PIPELINE p AS LOAD DATA FS '/x' INTO TABLE t FORMAT CSV FIELDS TERMINATED BY ','",
+    ] {
+        match singlestore().verified_stmt(sql) {
+            Statement::SingleStoreLoadData(SingleStoreLoadData {
+                format: LoadDataFormat::Csv(options),
+                ..
+            })
+            | Statement::CreatePipeline(CreatePipeline {
+                load_data:
+                    SingleStoreLoadData {
+                        format: LoadDataFormat::Csv(options),
+                        ..
+                    },
+                ..
+            }) => assert!(options.format_keyword, "{sql}"),
+            other => panic!("expected CSV LOAD DATA, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn alter_pipeline_with_several_clauses() {
+    match pipeline_statement("ALTER PIPELINE p SET OFFSETS LATEST DROP ORPHAN FILES") {
+        PipelineStatement::Alter { operations, .. } => assert_eq!(
+            operations,
+            vec![
+                AlterPipelineOperation::Set(PipelineSetting::OffsetsLatest),
+                AlterPipelineOperation::DropOrphanFiles,
+            ]
+        ),
+        other => panic!("expected ALTER PIPELINE, got {other:?}"),
+    }
+    for sql in [
+        "ALTER PIPELINE p FIELDS TERMINATED BY ';'",
+        "ALTER PIPELINE p LINES TERMINATED BY '\\n'",
+        r#"ALTER PIPELINE p FIELDS TERMINATED BY ',' ENCLOSED BY '"' LINES TERMINATED BY '\n'"#,
+        "ALTER PIPELINE p SET BATCH_INTERVAL 5 FIELDS TERMINATED BY ','",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    singlestore()
+        .parse_sql_statements("ALTER PIPELINE p SET MAX_PARTITIONS_PER_BATCH 4 BATCH_INTERVAL 5")
+        .unwrap_err();
+}
+
+#[test]
+fn detach_optimize_and_show_create_pipeline() {
+    assert_eq!(
+        pipeline_statement("DETACH PIPELINE IF EXISTS p"),
+        PipelineStatement::Detach {
+            name: sqlparser::ast::ObjectName::from(vec![Ident::new("p")]),
+            if_exists: true,
+        }
+    );
+    for sql in [
+        "DETACH PIPELINE p",
+        "OPTIMIZE PIPELINE p",
+        "SHOW CREATE PIPELINE p",
+        "SHOW CREATE PIPELINE db.p EXTENDED",
+        // still the generic statements
+        "SHOW CREATE TABLE t",
+        "OPTIMIZE TABLE t",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    singlestore()
+        .parse_sql_statements("DETACH PIPELINE p FORCE")
+        .unwrap_err();
+}
+
+#[test]
+fn pipeline_statements_separated_by_semicolons() {
+    let sql = "CREATE PIPELINE p AS LOAD DATA FS '/x' INTO TABLE t FIELDS TERMINATED BY ','; START PIPELINE p; STOP PIPELINE p";
+    assert_eq!(singlestore().statements_parse_to(sql, sql).len(), 3);
+}
+
+#[test]
+fn pipeline_words_as_names() {
+    for sql in [
+        "CREATE TABLE pipelines (start INT, stop INT, test INT)",
+        "SELECT sparse, series, reference, rowstore FROM t AS pipeline JOIN t AS online ON pipeline.sparse = online.series",
+        "CREATE PIPELINE pipeline AS LOAD DATA FS '/x' INTO TABLE t",
+        "START PIPELINE `start`",
+        "STOP PIPELINE stop",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+}
+
+#[test]
+fn pipeline_statement_errors() {
+    for sql in [
+        "START PIPELINE",
+        "START PIPELINE p LIMIT 5 BATCHES",
+        "START PIPELINE p FOREGROUND LIMIT BATCHES",
+        "START PIPELINE p FOREGROUND LIMIT 5",
+        "START ALL",
+        "STOP FAILED PIPELINES",
+        "STOP PIPELINE",
+        "DROP PIPELINE",
+        "DROP PIPELINE IF EXISTS",
+        "TEST PIPELINE",
+        "TEST PIPELINE p LIMIT",
+        "ALTER PIPELINE p",
+        "ALTER PIPELINE p SET",
+        "ALTER PIPELINE p SET OFFSETS",
+        "ALTER PIPELINE p SET BATCH_INTERVAL",
+        "ALTER PIPELINE p DROP",
+        "ALTER PIPELINE p DROP ORPHAN",
+        "ALTER PIPELINE p DROP FILE",
+        "ALTER PIPELINE p ENABLE",
+        "ALTER PIPELINE p DISABLE OUT_OF_ORDER",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    for sql in ["START PIPELINE p", "DROP PIPELINE p", "TEST PIPELINE p"] {
+        Parser::parse_sql(&MySqlDialect {}, sql).unwrap_err();
+    }
+}
+
+#[test]
+fn truncated_singlestore_statements_never_panic() {
+    let statements = [
+        r#"LOAD DATA LOCAL INFILE 'f' REPLACE INTO TABLE t CHARACTER SET utf8 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '"' LINES TERMINATED BY '\n' IGNORE 1 LINES (@a, b) SET c = @a WHERE b > 1 MAX_ERRORS 5 ERRORS HANDLE 'h'"#,
+        "LOAD DATA S3 'b' CONFIG '{}' CREDENTIALS '{}' INTO TABLE t (a <- %::x DEFAULT NULL) FORMAT PARQUET TIMEZONE 'UTC'",
+        "CREATE OR REPLACE AGGREGATOR PIPELINE p AS LOAD DATA KAFKA 't' BATCH_INTERVAL 5 RESOURCE POOL r WITH TRANSFORM ('a', 'b', 'c') SKIP ALL ERRORS STOP_ON_ERROR OFF INTO TABLE t FORMAT JSON (a <- b::c) KAFKA KEY (k <- j) ON DUPLICATE KEY DELETE WHEN a = 1 ELSE UPDATE b = 2",
+        "START PIPELINE IF NOT RUNNING p FOREGROUND LIMIT 3 BATCHES",
+        "ALTER PIPELINE p SET OFFSETS '{}'",
+        "CREATE ROWSTORE REFERENCE TABLE t (id INT, SHARD KEY USING HASH (id) METADATA_ONLY, SORT KEY (id DESC), COLUMN GROUP g (*), VECTOR INDEX i (v) INDEX_OPTIONS = '{}', MULTI VALUE INDEX (j), FULLTEXT USING VERSION 2 f (a)) AUTOSTATS_ENABLED = true",
+        "ALTER ONLINE TABLE t ADD COLUMN c INT, DROP COLUMN GROUP g TIMEOUT 5",
+        "OPTIMIZE TABLE t WARM BLOB CACHE FOR COLUMN a, b",
+        "SELECT j::a::$b, v <*> w, x :> INT, y !:> DECIMAL(10, 2), MATCH (TABLE t) AGAINST ('q') FROM t",
+        "INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY DELETE WHEN a = 1 ELSE UPDATE a = 2",
+    ];
+    for statement in statements {
+        let chars: Vec<char> = statement.chars().collect();
+        for end in 0..=chars.len() {
+            let prefix: String = chars[..end].iter().collect();
+            let _ = Parser::parse_sql(&SingleStoreDialect {}, &prefix);
+        }
+        // dropping any single token-ish character must not panic either
+        for skip in 0..chars.len() {
+            let mut shorter = chars.clone();
+            shorter.remove(skip);
+            let shorter: String = shorter.into_iter().collect();
+            let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
+        }
+    }
 }
