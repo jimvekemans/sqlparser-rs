@@ -149,7 +149,15 @@ mod ddl;
 mod dml;
 /// Helper modules for building and manipulating AST nodes.
 pub mod helpers;
+pub mod singlestore;
 pub mod table_constraints;
+pub use singlestore::{
+    AlterPipelineOperation, CreatePipeline, LoadDataColumn, LoadDataCompression,
+    LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields, LoadDataFormat, LoadDataLines,
+    LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, NullDefinedBy,
+    PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, SingleStoreLoadData,
+    SkipErrorKind,
+};
 pub use table_constraints::{
     CheckConstraint, ConstraintUsingIndex, ExcludeConstraint, ExcludeConstraintElement,
     ExcludeConstraintOperator, ForeignKeyConstraint, FullTextOrSpatialConstraint, IndexConstraint,
@@ -3978,6 +3986,18 @@ pub enum Statement {
     ///
     /// See [PostgreSQL](https://www.postgresql.org/docs/current/textsearch-intro.html)
     CreateTextSearch(CreateTextSearch),
+    /// SingleStore `LOAD DATA ...`
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/load-data/>
+    SingleStoreLoadData(SingleStoreLoadData),
+    /// SingleStore `CREATE PIPELINE ...`
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/pipelines-commands/create-pipeline/>
+    CreatePipeline(CreatePipeline),
+    /// SingleStore `START`, `STOP`, `DROP`, `TEST` and `ALTER` `PIPELINE` statements.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/pipelines-commands/>
+    Pipeline(PipelineStatement),
     /// ```sql
     /// CREATE AGGREGATE
     /// ```
@@ -5870,6 +5890,9 @@ impl fmt::Display for Statement {
             Statement::CreateOperatorClass(create_operator_class) => create_operator_class.fmt(f),
             Statement::CreateAggregate(create_aggregate) => create_aggregate.fmt(f),
             Statement::CreateTextSearch(create_text_search) => create_text_search.fmt(f),
+            Statement::SingleStoreLoadData(load_data) => load_data.fmt(f),
+            Statement::CreatePipeline(create_pipeline) => create_pipeline.fmt(f),
+            Statement::Pipeline(pipeline) => pipeline.fmt(f),
             Statement::AlterTable(alter_table) => write!(f, "{alter_table}"),
             Statement::AlterIndex { name, operation } => {
                 write!(f, "ALTER INDEX {name} {operation}")
