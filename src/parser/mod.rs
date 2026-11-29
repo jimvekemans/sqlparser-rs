@@ -10437,6 +10437,25 @@ impl<'a> Parser<'a> {
         optional_data_type: bool,
     ) -> Result<ColumnDef, ParserError> {
         let col_name = self.parse_identifier()?;
+        if self.dialect.supports_persisted_computed_columns() && self.parse_keyword(Keyword::AS) {
+            let expr = Box::new(self.parse_expr()?);
+            self.expect_keyword_is(Keyword::PERSISTED)?;
+            let data_type = if self.parse_keyword(Keyword::AUTO) {
+                None
+            } else {
+                Some(self.parse_data_type()?)
+            };
+            let mut options = vec![ColumnOptionDef {
+                name: None,
+                option: ColumnOption::Persisted { expr, data_type },
+            }];
+            options.extend(self.parse_column_option_defs()?);
+            return Ok(ColumnDef {
+                name: col_name,
+                data_type: DataType::Unspecified,
+                options,
+            });
+        }
         let data_type = if self.is_column_type_sqlite_unspecified() {
             DataType::Unspecified
         } else if optional_data_type {

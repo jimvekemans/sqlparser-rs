@@ -925,6 +925,7 @@ impl Spanned for ColumnOption {
             ColumnOption::Policy(..) => Span::empty(),
             ColumnOption::Tags(..) => Span::empty(),
             ColumnOption::Srid(..) => Span::empty(),
+            ColumnOption::Persisted { expr, .. } => expr.span(),
             ColumnOption::Invisible => Span::empty(),
         }
     }

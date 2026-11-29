@@ -1522,6 +1522,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if a column may be defined as
+    /// `<name> AS <expr> PERSISTED {<data_type> | AUTO}`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    fn supports_persisted_computed_columns(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the columnstore key definitions
     /// `SHARD KEY`, `SORT KEY`, `COLUMN GROUP` and `KEY () USING CLUSTERED COLUMNSTORE`.
     ///

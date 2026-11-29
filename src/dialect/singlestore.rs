@@ -270,6 +270,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_persisted_computed_columns(&self) -> bool {
+        true
+    }
+
     fn supports_columnstore_table_options(&self) -> bool {
         true
     }
