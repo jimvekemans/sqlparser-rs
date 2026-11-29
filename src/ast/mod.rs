@@ -808,6 +808,15 @@ pub enum CastKind {
     DoubleColon,
     /// `<expr>?::<datatype>`, shorthand for `TRY_CAST(<expr> AS <datatype>)`.
     QuestionDoubleColon,
+    /// `<expr> :> <datatype>`, the SingleStore cast operator.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/conditional-functions/cast-or-convert/>.
+    ColonGt,
+    /// `<expr> !:> <datatype>`, the SingleStore forced cast, which yields the
+    /// type's default value instead of failing.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/conditional-functions/cast-or-convert/>.
+    BangColonGt,
 }
 
 /// The spelling of an [`Expr::IsNull`] test.
@@ -2182,6 +2191,12 @@ impl fmt::Display for Expr {
                 }
                 CastKind::QuestionDoubleColon => {
                     write!(f, "{expr}?::{data_type}")
+                }
+                CastKind::ColonGt => {
+                    write!(f, "{expr} :> {data_type}")
+                }
+                CastKind::BangColonGt => {
+                    write!(f, "{expr} !:> {data_type}")
                 }
             },
             Expr::Extract {

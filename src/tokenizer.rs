@@ -159,6 +159,10 @@ pub enum Token {
     DoubleColon,
     /// QuestionDoubleColon `?::` (shorthand for `TRY_CAST` in Databricks)
     QuestionDoubleColon,
+    /// ColonGt `:>` (cast operator in SingleStore)
+    ColonGt,
+    /// BangColonGt `!:>` (forced cast operator in SingleStore)
+    BangColonGt,
     /// Assignment `:=` (used for keyword argument in DuckDB macros and some functions, and for variable declarations in DuckDB and Snowflake)
     Assignment,
     /// SemiColon `;` used as separator for COPY and payload
@@ -348,6 +352,8 @@ impl fmt::Display for Token {
             Token::Colon => f.write_str(":"),
             Token::DoubleColon => f.write_str("::"),
             Token::QuestionDoubleColon => f.write_str("?::"),
+            Token::ColonGt => f.write_str(":>"),
+            Token::BangColonGt => f.write_str("!:>"),
             Token::Assignment => f.write_str(":="),
             Token::SemiColon => f.write_str(";"),
             Token::Backslash => f.write_str("\\"),
@@ -1845,6 +1851,13 @@ impl<'a> Tokenizer<'a> {
                         _ => Ok(Some(Token::Eq)),
                     }
                 }
+                '!' if self.dialect.supports_colon_gt_cast()
+                    && chars.peekable.clone().take(3).eq("!:>".chars()) =>
+                {
+                    chars.next();
+                    chars.next();
+                    self.consume_and_return(chars, Token::BangColonGt)
+                }
                 '!' => {
                     chars.next(); // consume
                     match chars.peek() {
@@ -1933,6 +1946,9 @@ impl<'a> Tokenizer<'a> {
                     chars.next();
                     match chars.peek() {
                         Some(':') => self.consume_and_return(chars, Token::DoubleColon),
+                        Some('>') if self.dialect.supports_colon_gt_cast() => {
+                            self.consume_and_return(chars, Token::ColonGt)
+                        }
                         Some('=') => self.consume_and_return(chars, Token::Assignment),
                         _ => Ok(Some(Token::Colon)),
                     }
