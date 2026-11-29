@@ -68,6 +68,9 @@ fn dialect_methods_singlestore_only() {
     assert!(d.supports_rowstore_and_reference_tables());
     assert!(d.supports_columnstore_keys());
     assert!(d.supports_autostats_table_options());
+    assert!(d.supports_vector_and_multi_value_indexes());
+    assert!(!MySqlDialect {}.supports_vector_and_multi_value_indexes());
+    assert!(d.supports_fulltext_version());
     assert!(!MySqlDialect {}.supports_autostats_table_options());
     assert!(!MySqlDialect {}.supports_columnstore_keys());
     assert!(!MySqlDialect {}.supports_match_table_against());
@@ -1171,4 +1174,193 @@ fn autostats_table_option_errors() {
         "CREATE TABLE t (id INT) AUTOSTATS_ENABLED = TRUE",
     )
     .unwrap_err();
+}
+
+fn only_constraint(sql: &str) -> TableConstraint {
+    let mut constraints = create_table(sql).constraints;
+    assert_eq!(constraints.len(), 1, "constraints of {sql}");
+    constraints.remove(0)
+}
+
+fn index_options_literal(json: &str) -> Value {
+    Value::SingleQuotedString(json.to_string())
+}
+
+#[test]
+fn parse_vector_index() {
+    match only_constraint(
+        r#"CREATE TABLE t (id INT, v VECTOR(3), VECTOR INDEX ix (v) INDEX_OPTIONS '{"metric_type":"EUCLIDEAN_DISTANCE"}')"#,
+    ) {
+        TableConstraint::SingleStoreKey(SingleStoreKey::Vector {
+            display_as_key,
+            name,
+            column,
+            index_options,
+        }) => {
+            assert!(!display_as_key);
+            assert_eq!(name, Some(Ident::new("ix")));
+            assert_eq!(column, Ident::new("v"));
+            let options = index_options.expect("index options");
+            assert!(!options.equals);
+            assert_eq!(
+                options.value.value,
+                index_options_literal(r#"{"metric_type":"EUCLIDEAN_DISTANCE"}"#)
+            );
+        }
+        other => panic!("expected vector index, got {other:?}"),
+    }
+    match only_constraint("CREATE TABLE t (id INT, v VECTOR(3), VECTOR KEY (v))") {
+        TableConstraint::SingleStoreKey(SingleStoreKey::Vector {
+            display_as_key,
+            name,
+            index_options,
+            ..
+        }) => {
+            assert!(display_as_key);
+            assert_eq!(name, None);
+            assert_eq!(index_options, None);
+        }
+        other => panic!("expected vector index, got {other:?}"),
+    }
+    singlestore().verified_stmt("CREATE TABLE t (id INT, v VECTOR(3), VECTOR INDEX (v))");
+    singlestore().verified_stmt(
+        "CREATE TABLE t (id INT, v VECTOR(3), VECTOR INDEX ix (v) INDEX_OPTIONS = '{}')",
+    );
+}
+
+#[test]
+fn parse_multi_value_index() {
+    match only_constraint(
+        "CREATE TABLE t (id INT, j JSON, MULTI VALUE INDEX (j) INDEX_OPTIONS = '{}')",
+    ) {
+        TableConstraint::SingleStoreKey(SingleStoreKey::MultiValue {
+            display_as_key,
+            name,
+            column,
+            index_options,
+        }) => {
+            assert!(!display_as_key);
+            assert_eq!(name, None);
+            assert_eq!(column, Ident::new("j"));
+            let options = index_options.expect("index options");
+            assert!(options.equals);
+            assert_eq!(options.value.value, index_options_literal("{}"));
+        }
+        other => panic!("expected multi value index, got {other:?}"),
+    }
+    singlestore().verified_stmt("CREATE TABLE t (id INT, j JSON, MULTI VALUE INDEX mv (j))");
+    singlestore().one_statement_parses_to(
+        "CREATE TABLE t (id INT, j JSON, MULTI VALUE INDEX(j) INDEX_OPTIONS='{}')",
+        "CREATE TABLE t (id INT, j JSON, MULTI VALUE INDEX (j) INDEX_OPTIONS = '{}')",
+    );
+    singlestore().verified_stmt(
+        "CREATE TABLE t (id INT, j JSON, MULTI VALUE INDEX (j) INDEX_OPTIONS = '{\"a\":1}')",
+    );
+}
+
+#[test]
+fn parse_fulltext_version() {
+    for (sql, version) in [
+        (
+            "CREATE TABLE t (a TEXT, FULLTEXT USING VERSION 2 ft (a))",
+            Some(2),
+        ),
+        (
+            "CREATE TABLE t (a TEXT, FULLTEXT USING VERSION 1 (a, b))",
+            Some(1),
+        ),
+        ("CREATE TABLE t (a TEXT, FULLTEXT (a))", None),
+        ("CREATE TABLE t (a TEXT, FULLTEXT KEY ft (a))", None),
+    ] {
+        match only_constraint(sql) {
+            TableConstraint::FulltextOrSpatial(constraint) => {
+                assert_eq!(constraint.using_version, version, "{sql}");
+                assert!(constraint.fulltext);
+            }
+            other => panic!("expected fulltext, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn index_spellings_emitted_by_show_create_table() {
+    match only_constraint("CREATE TABLE t (id INT, j JSON, MULTI VALUE KEY `mv` (`j`))") {
+        TableConstraint::SingleStoreKey(SingleStoreKey::MultiValue { display_as_key, .. }) => {
+            assert!(display_as_key)
+        }
+        other => panic!("expected multi value key, got {other:?}"),
+    }
+    singlestore().verified_stmt("CREATE TABLE t (b TEXT, FULLTEXT USING VERSION 2 KEY `ft` (`b`))");
+    // The engine prints INDEX_OPTIONS as a double-quoted string with backslash escapes.
+    singlestore().one_statement_parses_to(
+        r#"CREATE TABLE t (v VECTOR(2), VECTOR KEY `ivf` (`v`) INDEX_OPTIONS="{\"index_type\":\"IVF_FLAT\"}")"#,
+        r#"CREATE TABLE t (v VECTOR(2), VECTOR KEY `ivf` (`v`) INDEX_OPTIONS = "{""index_type"":""IVF_FLAT""}")"#,
+    );
+}
+
+#[test]
+fn fulltext_index_options() {
+    let sql = r#"CREATE TABLE t (a TEXT, b TEXT, FULLTEXT USING VERSION 2 ft (a, b) INDEX_OPTIONS '{"analyzer":"standard"}')"#;
+    match only_constraint(sql) {
+        TableConstraint::FulltextOrSpatial(constraint) => {
+            let options = constraint.index_options.expect("index options");
+            assert!(!options.equals);
+            assert_eq!(
+                options.value.value,
+                index_options_literal(r#"{"analyzer":"standard"}"#)
+            );
+        }
+        other => panic!("expected fulltext, got {other:?}"),
+    }
+    singlestore().verified_stmt(sql);
+    singlestore().verified_stmt(
+        "CREATE TABLE t (a TEXT, FULLTEXT USING VERSION 2 (a) INDEX_OPTIONS = '{}')",
+    );
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("CREATE TABLE t (a TEXT, FULLTEXT (a) INDEX_OPTIONS '{}')")
+        .unwrap_err();
+}
+
+#[test]
+fn vector_and_multi_as_names_next_to_their_indexes() {
+    singlestore().verified_stmt(
+        "CREATE TABLE t (id INT, series TIMESTAMP SERIES TIMESTAMP, sparse INT, vector VECTOR(2) NOT NULL, multi JSON, VECTOR INDEX (vector))",
+    );
+}
+
+#[test]
+fn vector_multi_value_and_fulltext_errors() {
+    for sql in [
+        "CREATE TABLE t (v VECTOR(3), VECTOR INDEX ix (v, w))",
+        "CREATE TABLE t (v VECTOR(3), VECTOR INDEX ix ())",
+        "CREATE TABLE t (v VECTOR(3), VECTOR INDEX ix (v) INDEX_OPTIONS)",
+        "CREATE TABLE t (v VECTOR(3), VECTOR INDEX ix (v) INDEX_OPTIONS 5)",
+        "CREATE TABLE t (j JSON, MULTI VALUE INDEX (j, k))",
+        "CREATE TABLE t (a TEXT, FULLTEXT USING VERSION 3 (a))",
+        "CREATE TABLE t (a TEXT, FULLTEXT USING VERSION (a))",
+        "CREATE TABLE t (a TEXT, FULLTEXT USING VERSION two (a))",
+        "CREATE TABLE t (a TEXT, FULLTEXT USING 2 (a))",
+    ] {
+        assert!(
+            singlestore().parse_sql_statements(sql).is_err(),
+            "should fail: {sql}"
+        );
+    }
+    for sql in [
+        "CREATE TABLE t (v VECTOR(3), VECTOR INDEX ix (v))",
+        "CREATE TABLE t (j JSON, MULTI VALUE INDEX (j))",
+        "CREATE TABLE t (a TEXT, FULLTEXT USING VERSION 2 (a))",
+    ] {
+        assert!(
+            Parser::parse_sql(&MySqlDialect {}, sql).is_err(),
+            "MySQL should reject: {sql}"
+        );
+    }
+}
+
+#[test]
+fn columns_named_vector_or_multi_still_parse() {
+    let table = create_table("CREATE TABLE t (vector INT, multi INT, `fulltext` INT)");
+    assert_eq!(table.columns.len(), 3);
+    assert!(table.constraints.is_empty());
 }

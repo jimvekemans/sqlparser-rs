@@ -20,7 +20,7 @@
 use crate::ast::{
     display_comma_separated, display_separated, ConstraintCharacteristics,
     ConstraintReferenceMatchKind, Expr, Ident, IndexColumn, IndexOption, IndexType,
-    KeyOrIndexDisplay, NullsDistinctOption, ObjectName, ReferentialAction,
+    KeyOrIndexDisplay, NullsDistinctOption, ObjectName, ReferentialAction, ValueWithSpan,
 };
 use crate::keywords::Keyword;
 use crate::tokenizer::Span;
@@ -167,6 +167,46 @@ pub enum SingleStoreKey {
         /// Optional group name.
         name: Option<Ident>,
     },
+    /// `VECTOR {INDEX | KEY} [<name>] (<column>) [INDEX_OPTIONS [=] '<json>']`
+    Vector {
+        /// Whether the definition starts with `VECTOR KEY` (true) or `VECTOR INDEX` (false).
+        display_as_key: bool,
+        /// Optional index name.
+        name: Option<Ident>,
+        /// The indexed vector column.
+        column: Ident,
+        /// Optional `INDEX_OPTIONS` clause.
+        index_options: Option<SingleStoreIndexOptions>,
+    },
+    /// `MULTI VALUE {INDEX | KEY} [<name>] (<column>) [INDEX_OPTIONS [=] '<json>']`
+    MultiValue {
+        /// Whether the definition is spelled `MULTI VALUE KEY` (true) or `MULTI VALUE INDEX` (false).
+        display_as_key: bool,
+        /// Optional index name.
+        name: Option<Ident>,
+        /// The indexed JSON column.
+        column: Ident,
+        /// Optional `INDEX_OPTIONS` clause.
+        index_options: Option<SingleStoreIndexOptions>,
+    },
+}
+
+/// The `INDEX_OPTIONS [=] '<json>'` clause of a SingleStore vector or multi-value index.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct SingleStoreIndexOptions {
+    /// Whether the value is preceded by `=`.
+    pub equals: bool,
+    /// The JSON string literal.
+    pub value: ValueWithSpan,
+}
+
+impl fmt::Display for SingleStoreIndexOptions {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let equals = if self.equals { "= " } else { "" };
+        write!(f, "INDEX_OPTIONS {equals}{}", self.value)
+    }
 }
 
 impl fmt::Display for SingleStoreKey {
@@ -216,6 +256,46 @@ impl fmt::Display for SingleStoreKey {
                     write!(f, " {name}")?;
                 }
                 write!(f, " (*)")
+            }
+            Self::Vector {
+                display_as_key,
+                name,
+                column,
+                index_options,
+            } => {
+                write!(
+                    f,
+                    "VECTOR {}",
+                    if *display_as_key { "KEY" } else { "INDEX" }
+                )?;
+                if let Some(name) = name {
+                    write!(f, " {name}")?;
+                }
+                write!(f, " ({column})")?;
+                if let Some(index_options) = index_options {
+                    write!(f, " {index_options}")?;
+                }
+                Ok(())
+            }
+            Self::MultiValue {
+                display_as_key,
+                name,
+                column,
+                index_options,
+            } => {
+                write!(
+                    f,
+                    "MULTI VALUE {}",
+                    if *display_as_key { "KEY" } else { "INDEX" }
+                )?;
+                if let Some(name) = name {
+                    write!(f, " {name}")?;
+                }
+                write!(f, " ({column})")?;
+                if let Some(index_options) = index_options {
+                    write!(f, " {index_options}")?;
+                }
+                Ok(())
             }
         }
     }
@@ -482,12 +562,16 @@ impl crate::ast::Spanned for ForeignKeyConstraint {
 pub struct FullTextOrSpatialConstraint {
     /// Whether this is a `FULLTEXT` (true) or `SPATIAL` (false) definition.
     pub fulltext: bool,
+    /// Optional SingleStore `USING VERSION <n>` clause.
+    pub using_version: Option<u8>,
     /// Whether the type is followed by the keyword `KEY`, `INDEX`, or no keyword at all.
     pub index_type_display: KeyOrIndexDisplay,
     /// Optional index name.
     pub opt_index_name: Option<Ident>,
     /// Referred column identifier list.
     pub columns: Vec<IndexColumn>,
+    /// Optional SingleStore `INDEX_OPTIONS` clause.
+    pub index_options: Option<SingleStoreIndexOptions>,
 }
 
 impl fmt::Display for FullTextOrSpatialConstraint {
@@ -498,6 +582,10 @@ impl fmt::Display for FullTextOrSpatialConstraint {
             write!(f, "SPATIAL")?;
         }
 
+        if let Some(version) = self.using_version {
+            write!(f, " USING VERSION {version}")?;
+        }
+
         write!(f, "{:>}", self.index_type_display)?;
 
         if let Some(name) = &self.opt_index_name {
@@ -505,6 +593,10 @@ impl fmt::Display for FullTextOrSpatialConstraint {
         }
 
         write!(f, " ({})", display_comma_separated(&self.columns))?;
+
+        if let Some(index_options) = &self.index_options {
+            write!(f, " {index_options}")?;
+        }
 
         Ok(())
     }
