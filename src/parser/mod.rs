@@ -10224,6 +10224,21 @@ impl<'a> Parser<'a> {
             Ident::new("INSERT_METHOD")
         } else if self.parse_keyword(Keyword::AUTO_INCREMENT) {
             Ident::new("AUTO_INCREMENT")
+        } else if let Some(keyword) = self
+            .dialect
+            .supports_autostats_table_options()
+            .then(|| {
+                self.parse_one_of_keywords(&[
+                    Keyword::AUTOSTATS_ENABLED,
+                    Keyword::AUTOSTATS_CARDINALITY_MODE,
+                    Keyword::AUTOSTATS_HISTOGRAM_MODE,
+                    Keyword::AUTOSTATS_SAMPLING,
+                    Keyword::SQL_MODE,
+                ])
+            })
+            .flatten()
+        {
+            Ident::new(format!("{keyword:?}"))
         } else {
             return Ok(None);
         };

@@ -1474,6 +1474,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the dialect supports the `AUTOSTATS_*` and `SQL_MODE` table options.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    fn supports_autostats_table_options(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the columnstore key definitions
     /// `SHARD KEY`, `SORT KEY`, `COLUMN GROUP` and `KEY () USING CLUSTERED COLUMNSTORE`.
     ///
