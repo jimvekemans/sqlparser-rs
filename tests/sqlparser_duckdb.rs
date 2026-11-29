@@ -708,6 +708,8 @@ fn test_duckdb_union_datatype() {
             if_not_exists: Default::default(),
             transient: Default::default(),
             volatile: Default::default(),
+            rowstore: Default::default(),
+            reference: Default::default(),
             iceberg: Default::default(),
             snapshot: false,
             dynamic: Default::default(),

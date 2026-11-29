@@ -5587,6 +5587,10 @@ impl<'a> Parser<'a> {
         let modifier_loc = self.peek_token_ref().span.start;
         let or_replace = self.parse_keywords(&[Keyword::OR, Keyword::REPLACE]);
         let or_alter = self.parse_keywords(&[Keyword::OR, Keyword::ALTER]);
+        let rowstore = self.dialect.supports_rowstore_and_reference_tables()
+            && self.parse_keyword(Keyword::ROWSTORE);
+        let reference = self.dialect.supports_rowstore_and_reference_tables()
+            && self.parse_keyword(Keyword::REFERENCE);
         let multiset = self.maybe_parse_multiset();
         let local = self.parse_one_of_keywords(&[Keyword::LOCAL]).is_some();
         let global = self.parse_one_of_keywords(&[Keyword::GLOBAL]).is_some();
@@ -5609,6 +5613,9 @@ impl<'a> Parser<'a> {
         let persistent = dialect_of!(self is DuckDbDialect)
             && self.parse_one_of_keywords(&[Keyword::PERSISTENT]).is_some();
         let create_view_params = self.parse_create_view_params()?;
+        if (rowstore || reference) && !self.peek_keyword(Keyword::TABLE) {
+            return self.expected_ref("TABLE after ROWSTORE or REFERENCE", self.peek_token_ref());
+        }
         // `or_replace` is caught by an earlier arm. It stays so that reordering cannot bypass it.
         let has_modifier = or_replace
             || or_alter
@@ -5624,10 +5631,12 @@ impl<'a> Parser<'a> {
         } else if self.peek_keywords(&[Keyword::TEXT, Keyword::SEARCH]) {
             self.parse_create_text_search().map(Into::into)
         } else if self.parse_keyword(Keyword::TABLE) {
-            self.parse_create_table(
+            let mut create_table = self.parse_create_table(
                 or_replace, temporary, unlogged, global, transient, volatile, multiset,
-            )
-            .map(Into::into)
+            )?;
+            create_table.rowstore = rowstore;
+            create_table.reference = reference;
+            Ok(create_table.into())
         } else if self.peek_keyword(Keyword::MATERIALIZED)
             || self.peek_keyword(Keyword::VIEW)
             || self.peek_keywords(&[Keyword::SECURE, Keyword::MATERIALIZED, Keyword::VIEW])
@@ -11100,6 +11109,74 @@ impl<'a> Parser<'a> {
                 ))
             }
             Token::Word(w)
+                if w.keyword == Keyword::SHARD
+                    && self.dialect.supports_columnstore_keys()
+                    && name.is_none()
+                    && self.peek_keyword(Keyword::KEY) =>
+            {
+                self.expect_keyword_is(Keyword::KEY)?;
+                let name = self.parse_optional_index_name()?;
+                let index_type = self.parse_optional_using_then_index_type()?;
+                let columns = self.parse_parenthesized_column_list_inner(Mandatory, true, |p| {
+                    p.parse_create_index_expr()
+                })?;
+                let mut index_options = Vec::new();
+                let mut metadata_only = false;
+                loop {
+                    if !metadata_only && self.parse_keyword(Keyword::METADATA_ONLY) {
+                        metadata_only = true;
+                    } else if let Some(option) = self.parse_optional_index_option()? {
+                        index_options.push(option);
+                    } else {
+                        break;
+                    }
+                }
+                Ok(Some(
+                    SingleStoreKey::Shard {
+                        name,
+                        index_type,
+                        columns,
+                        index_options,
+                        metadata_only,
+                    }
+                    .into(),
+                ))
+            }
+            Token::Word(w)
+                if w.keyword == Keyword::SORT
+                    && self.dialect.supports_columnstore_keys()
+                    && name.is_none()
+                    && self.peek_keyword(Keyword::KEY) =>
+            {
+                self.expect_keyword_is(Keyword::KEY)?;
+                let name = self.parse_optional_index_name()?;
+                let columns = self.parse_parenthesized_column_list_inner(Mandatory, true, |p| {
+                    p.parse_create_index_expr()
+                })?;
+                let index_options = self.parse_index_options()?;
+                Ok(Some(
+                    SingleStoreKey::Sort {
+                        name,
+                        columns,
+                        index_options,
+                    }
+                    .into(),
+                ))
+            }
+            Token::Word(w)
+                if w.keyword == Keyword::COLUMN
+                    && self.dialect.supports_columnstore_keys()
+                    && name.is_none()
+                    && self.peek_keyword(Keyword::GROUP) =>
+            {
+                self.expect_keyword_is(Keyword::GROUP)?;
+                let name = self.parse_optional_ident()?;
+                self.expect_token(&Token::LParen)?;
+                self.expect_token(&Token::Mul)?;
+                self.expect_token(&Token::RParen)?;
+                Ok(Some(SingleStoreKey::ColumnGroup { name }.into()))
+            }
+            Token::Word(w)
                 if (w.keyword == Keyword::INDEX || w.keyword == Keyword::KEY)
                     && dialect_of!(self is GenericDialect | MySqlDialect)
                     && name.is_none() =>
@@ -11109,7 +11186,11 @@ impl<'a> Parser<'a> {
                 let name = self.parse_optional_index_name()?;
 
                 let index_type = self.parse_optional_using_then_index_type()?;
-                let columns = self.parse_parenthesized_index_column_list()?;
+                let columns = self.parse_parenthesized_column_list_inner(
+                    Mandatory,
+                    self.dialect.supports_columnstore_keys(),
+                    |p| p.parse_create_index_expr(),
+                )?;
                 let index_options = self.parse_index_options()?;
 
                 Ok(Some(
@@ -11381,6 +11462,10 @@ impl<'a> Parser<'a> {
             IndexType::BRIN
         } else if self.parse_keyword(Keyword::BLOOM) {
             IndexType::Bloom
+        } else if self.dialect.supports_columnstore_keys()
+            && self.parse_keywords(&[Keyword::CLUSTERED, Keyword::COLUMNSTORE])
+        {
+            IndexType::ClusteredColumnstore
         } else {
             IndexType::Custom(self.parse_identifier()?)
         })
@@ -11437,6 +11522,20 @@ impl<'a> Parser<'a> {
         } else if self.parse_keyword(Keyword::COMMENT) {
             let s = self.parse_literal_string()?;
             Ok(Some(IndexOption::Comment(s)))
+        } else if self.dialect.supports_columnstore_keys()
+            && self.peek_keyword(Keyword::WITH)
+            && self.peek_nth_token_ref(1).token == Token::LParen
+        {
+            Ok(Some(IndexOption::With(self.parse_options(Keyword::WITH)?)))
+        } else if self.dialect.supports_columnstore_keys()
+            && self.parse_keyword(Keyword::UNENFORCED)
+        {
+            let rely = match self.parse_one_of_keywords(&[Keyword::RELY, Keyword::NORELY]) {
+                Some(Keyword::RELY) => Some(true),
+                Some(_) => Some(false),
+                None => None,
+            };
+            Ok(Some(IndexOption::Unenforced(rely)))
         } else {
             Ok(None)
         }

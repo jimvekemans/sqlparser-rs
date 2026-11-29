@@ -1905,6 +1905,8 @@ fn parse_create_table_with_valid_options() {
                 if_not_exists: false,
                 transient: false,
                 volatile: false,
+                rowstore: false,
+                reference: false,
                 name: ObjectName::from(vec![Ident {
                     value: "mytable".to_string(),
                     quote_style: None,
@@ -2103,6 +2105,8 @@ fn parse_create_table_with_identity_column() {
                 if_not_exists: false,
                 transient: false,
                 volatile: false,
+                rowstore: false,
+                reference: false,
                 iceberg: false,
                 snapshot: false,
                 name: ObjectName::from(vec![Ident {

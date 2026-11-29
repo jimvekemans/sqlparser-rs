@@ -1466,6 +1466,22 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the dialect supports `CREATE ROWSTORE TABLE` and
+    /// `CREATE [ROWSTORE] REFERENCE TABLE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    fn supports_rowstore_and_reference_tables(&self) -> bool {
+        false
+    }
+
+    /// Returns true if the dialect supports the columnstore key definitions
+    /// `SHARD KEY`, `SORT KEY`, `COLUMN GROUP` and `KEY () USING CLUSTERED COLUMNSTORE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    fn supports_columnstore_keys(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the vector infix operators
     /// `<*>` (dot product) and `<->` (Euclidean distance).
     ///

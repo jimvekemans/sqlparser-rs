@@ -81,6 +81,10 @@ pub struct CreateTableBuilder {
     pub transient: bool,
     /// Whether `VOLATILE` was specified.
     pub volatile: bool,
+    /// Whether `ROWSTORE` was specified.
+    pub rowstore: bool,
+    /// Whether `REFERENCE` was specified.
+    pub reference: bool,
     /// Iceberg-specific table flag.
     pub iceberg: bool,
     /// `SNAPSHOT` table flag.
@@ -208,6 +212,8 @@ impl CreateTableBuilder {
             if_not_exists: false,
             transient: false,
             volatile: false,
+            rowstore: false,
+            reference: false,
             iceberg: false,
             snapshot: false,
             dynamic: false,
@@ -304,6 +310,16 @@ impl CreateTableBuilder {
     /// Set `VOLATILE` flag.
     pub fn volatile(mut self, volatile: bool) -> Self {
         self.volatile = volatile;
+        self
+    }
+    /// Set `ROWSTORE` flag.
+    pub fn rowstore(mut self, rowstore: bool) -> Self {
+        self.rowstore = rowstore;
+        self
+    }
+    /// Set `REFERENCE` flag.
+    pub fn reference(mut self, reference: bool) -> Self {
+        self.reference = reference;
         self
     }
     /// Enable Iceberg table semantics.
@@ -610,6 +626,8 @@ impl CreateTableBuilder {
             if_not_exists: self.if_not_exists,
             transient: self.transient,
             volatile: self.volatile,
+            rowstore: self.rowstore,
+            reference: self.reference,
             iceberg: self.iceberg,
             snapshot: self.snapshot,
             dynamic: self.dynamic,
@@ -696,6 +714,8 @@ impl From<CreateTable> for CreateTableBuilder {
             if_not_exists: table.if_not_exists,
             transient: table.transient,
             volatile: table.volatile,
+            rowstore: table.rowstore,
+            reference: table.reference,
             iceberg: table.iceberg,
             snapshot: table.snapshot,
             dynamic: table.dynamic,
