@@ -554,6 +554,20 @@ pub enum DataType {
     ///
     /// [PostgreSQL]: https://www.postgresql.org/docs/17/datatype-textsearch.html
     TsQuery,
+    /// A type followed by column attributes, as accepted after the `:>` cast
+    /// operator, e.g. `BIGINT NOT NULL` or `CHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/conditional-functions/cast-or-convert/)
+    WithAttributes {
+        /// The underlying type.
+        data_type: Box<DataType>,
+        /// `CHARACTER SET <name>`
+        character_set: Option<Ident>,
+        /// `COLLATE <name>`
+        collation: Option<ObjectName>,
+        /// `NULL` (true) or `NOT NULL` (false).
+        nullable: Option<bool>,
+    },
 }
 
 impl fmt::Display for DataType {
@@ -885,6 +899,25 @@ impl fmt::Display for DataType {
                 write!(f, "OBJECT({})", display_comma_separated(fields))
             }
             DataType::Unspecified => Ok(()),
+            DataType::WithAttributes {
+                data_type,
+                character_set,
+                collation,
+                nullable,
+            } => {
+                write!(f, "{data_type}")?;
+                if let Some(character_set) = character_set {
+                    write!(f, " CHARACTER SET {character_set}")?;
+                }
+                if let Some(collation) = collation {
+                    write!(f, " COLLATE {collation}")?;
+                }
+                match nullable {
+                    Some(true) => write!(f, " NULL"),
+                    Some(false) => write!(f, " NOT NULL"),
+                    None => Ok(()),
+                }
+            }
             DataType::Trigger => write!(f, "TRIGGER"),
             DataType::AnyType => write!(f, "ANY TYPE"),
             DataType::Table(fields) => match fields {

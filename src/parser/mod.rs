@@ -4362,15 +4362,24 @@ impl<'a> Parser<'a> {
                     tok.span.start
                 ),
             }
-        } else if matches!(tok.token, Token::DoubleColon | Token::QuestionDoubleColon) {
+        } else if matches!(
+            tok.token,
+            Token::DoubleColon | Token::QuestionDoubleColon | Token::ColonGt | Token::BangColonGt
+        ) {
             Ok(Expr::Cast {
-                kind: if tok.token == Token::QuestionDoubleColon {
-                    CastKind::QuestionDoubleColon
-                } else {
-                    CastKind::DoubleColon
+                kind: match tok.token {
+                    Token::QuestionDoubleColon => CastKind::QuestionDoubleColon,
+                    Token::ColonGt => CastKind::ColonGt,
+                    Token::BangColonGt => CastKind::BangColonGt,
+                    _ => CastKind::DoubleColon,
                 },
                 expr: Box::new(expr),
-                data_type: self.parse_data_type()?,
+                data_type: match tok.token {
+                    Token::ColonGt | Token::BangColonGt => {
+                        self.parse_data_type_with_attributes()?
+                    }
+                    _ => self.parse_data_type()?,
+                },
                 format: None,
             })
         } else if Token::ExclamationMark == *tok && self.dialect.supports_factorial_operator() {
@@ -13968,6 +13977,41 @@ impl<'a> Parser<'a> {
         self.expect_token(&Token::RParen)?;
 
         Ok(values)
+    }
+
+    /// Parse a datatype and the column attributes that may follow it:
+    /// `<type> [CHARACTER SET <name>] [COLLATE <name>] [[NOT] NULL]`.
+    fn parse_data_type_with_attributes(&mut self) -> Result<DataType, ParserError> {
+        let data_type = self.parse_data_type()?;
+        let mut character_set = None;
+        let mut collation = None;
+        let mut nullable = None;
+        loop {
+            if character_set.is_none()
+                && collation.is_none()
+                && (self.parse_keywords(&[Keyword::CHARACTER, Keyword::SET])
+                    || self.parse_keyword(Keyword::CHARSET))
+            {
+                character_set = Some(self.parse_identifier()?);
+            } else if collation.is_none() && self.parse_keyword(Keyword::COLLATE) {
+                collation = Some(self.parse_object_name(false)?);
+            } else if nullable.is_none() && self.parse_keywords(&[Keyword::NOT, Keyword::NULL]) {
+                nullable = Some(false);
+            } else if nullable.is_none() && self.parse_keyword(Keyword::NULL) {
+                nullable = Some(true);
+            } else {
+                break;
+            }
+        }
+        if character_set.is_none() && collation.is_none() && nullable.is_none() {
+            return Ok(data_type);
+        }
+        Ok(DataType::WithAttributes {
+            data_type: Box::new(data_type),
+            character_set,
+            collation,
+            nullable,
+        })
     }
 
     /// Parse a SQL datatype (in the context of a CREATE TABLE statement for example)

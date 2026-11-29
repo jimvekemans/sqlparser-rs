@@ -27,6 +27,7 @@ mod mysql;
 mod oracle;
 mod postgresql;
 mod redshift;
+mod singlestore;
 mod snowflake;
 mod spark;
 mod sqlite;
@@ -51,6 +52,7 @@ pub use self::mysql::MySqlDialect;
 pub use self::oracle::OracleDialect;
 pub use self::postgresql::PostgreSqlDialect;
 pub use self::redshift::RedshiftSqlDialect;
+pub use self::singlestore::SingleStoreDialect;
 pub use self::snowflake::parse_snowflake_stage_name;
 pub use self::snowflake::SnowflakeDialect;
 pub use self::spark::SparkSqlDialect;
@@ -1095,6 +1097,8 @@ pub trait Dialect: Debug + Any {
             }
             Token::DoubleColon
             | Token::QuestionDoubleColon
+            | Token::ColonGt
+            | Token::BangColonGt
             | Token::ExclamationMark
             | Token::LBracket
             | Token::CaretAt => Ok(p!(DoubleColon)),
@@ -1449,6 +1453,14 @@ pub trait Dialect: Debug + Any {
 
     /// Returns true if the dialect supports `a!` expressions
     fn supports_factorial_operator(&self) -> bool {
+        false
+    }
+
+    /// Returns true if the dialect supports the `<expr> :> <type>` and
+    /// `<expr> !:> <type>` cast operators.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/conditional-functions/cast-or-convert/)
+    fn supports_colon_gt_cast(&self) -> bool {
         false
     }
 
@@ -2452,6 +2464,7 @@ pub fn dialect_from_str(dialect_name: impl AsRef<str>) -> Option<Box<dyn Dialect
         "spark" | "sparksql" => Some(Box::new(SparkSqlDialect {})),
         "oracle" => Some(Box::new(OracleDialect {})),
         "teradata" => Some(Box::new(TeradataDialect {})),
+        "singlestore" | "memsql" => Some(Box::new(SingleStoreDialect {})),
         _ => None,
     }
 }
