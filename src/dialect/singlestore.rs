@@ -262,6 +262,14 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_vector_and_multi_value_indexes(&self) -> bool {
+        true
+    }
+
+    fn supports_fulltext_version(&self) -> bool {
+        true
+    }
+
     fn parse_column_option(
         &self,
         parser: &mut Parser,

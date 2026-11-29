@@ -1474,6 +1474,21 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the dialect supports `VECTOR INDEX` and `MULTI VALUE INDEX`
+    /// definitions in `CREATE TABLE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    fn supports_vector_and_multi_value_indexes(&self) -> bool {
+        false
+    }
+
+    /// Returns true if the dialect supports `FULLTEXT USING VERSION <n>`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    fn supports_fulltext_version(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the `AUTOSTATS_*` and `SQL_MODE` table options.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)

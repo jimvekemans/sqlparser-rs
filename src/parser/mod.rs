@@ -11179,6 +11179,54 @@ impl<'a> Parser<'a> {
                 ))
             }
             Token::Word(w)
+                if w.keyword == Keyword::VECTOR
+                    && self.dialect.supports_vector_and_multi_value_indexes()
+                    && name.is_none()
+                    && (self.peek_keyword(Keyword::INDEX) || self.peek_keyword(Keyword::KEY)) =>
+            {
+                let display_as_key = self.parse_keyword(Keyword::KEY);
+                if !display_as_key {
+                    self.expect_keyword_is(Keyword::INDEX)?;
+                }
+                let name = self.parse_optional_index_name()?;
+                let column = self.parse_single_index_column()?;
+                let index_options = self.parse_single_store_index_options()?;
+                Ok(Some(
+                    SingleStoreKey::Vector {
+                        display_as_key,
+                        name,
+                        column,
+                        index_options,
+                    }
+                    .into(),
+                ))
+            }
+            Token::Word(w)
+                if w.keyword == Keyword::MULTI
+                    && self.dialect.supports_vector_and_multi_value_indexes()
+                    && name.is_none()
+                    && (self.peek_keywords(&[Keyword::VALUE, Keyword::INDEX])
+                        || self.peek_keywords(&[Keyword::VALUE, Keyword::KEY])) =>
+            {
+                self.expect_keyword_is(Keyword::VALUE)?;
+                let display_as_key = self.parse_keyword(Keyword::KEY);
+                if !display_as_key {
+                    self.expect_keyword_is(Keyword::INDEX)?;
+                }
+                let name = self.parse_optional_index_name()?;
+                let column = self.parse_single_index_column()?;
+                let index_options = self.parse_single_store_index_options()?;
+                Ok(Some(
+                    SingleStoreKey::MultiValue {
+                        display_as_key,
+                        name,
+                        column,
+                        index_options,
+                    }
+                    .into(),
+                ))
+            }
+            Token::Word(w)
                 if w.keyword == Keyword::COLUMN
                     && self.dialect.supports_columnstore_keys()
                     && name.is_none()
@@ -11235,18 +11283,43 @@ impl<'a> Parser<'a> {
 
                 let fulltext = w.keyword == Keyword::FULLTEXT;
 
+                let using_version = if fulltext
+                    && self.dialect.supports_fulltext_version()
+                    && self.parse_keywords(&[Keyword::USING, Keyword::VERSION])
+                {
+                    match self.parse_literal_uint()? {
+                        version @ (1 | 2) => Some(version as u8),
+                        _ => {
+                            return parser_err!(
+                                "FULLTEXT version must be 1 or 2",
+                                next_token.span.start
+                            )
+                        }
+                    }
+                } else {
+                    None
+                };
+
                 let index_type_display = self.parse_index_type_display();
 
                 let opt_index_name = self.parse_optional_ident()?;
 
                 let columns = self.parse_parenthesized_index_column_list()?;
 
+                let index_options = if fulltext && self.dialect.supports_fulltext_version() {
+                    self.parse_single_store_index_options()?
+                } else {
+                    None
+                };
+
                 Ok(Some(
                     FullTextOrSpatialConstraint {
                         fulltext,
+                        using_version,
                         index_type_display,
                         opt_index_name,
                         columns,
+                        index_options,
                     }
                     .into(),
                 ))
@@ -11527,6 +11600,31 @@ impl<'a> Parser<'a> {
             KeyOrIndexDisplay::Index
         } else {
             KeyOrIndexDisplay::None
+        }
+    }
+
+    /// Parse `(<column>)`, exactly one column.
+    fn parse_single_index_column(&mut self) -> Result<Ident, ParserError> {
+        self.expect_token(&Token::LParen)?;
+        let column = self.parse_identifier()?;
+        self.expect_token(&Token::RParen)?;
+        Ok(column)
+    }
+
+    /// Parse an optional SingleStore `INDEX_OPTIONS [=] '<json>'` clause.
+    fn parse_single_store_index_options(
+        &mut self,
+    ) -> Result<Option<SingleStoreIndexOptions>, ParserError> {
+        if !self.parse_keyword(Keyword::INDEX_OPTIONS) {
+            return Ok(None);
+        }
+        let equals = self.consume_token(&Token::Eq);
+        let value = self.parse_value()?;
+        match value.value {
+            Value::SingleQuotedString(_) | Value::DoubleQuotedString(_) => {
+                Ok(Some(SingleStoreIndexOptions { equals, value }))
+            }
+            _ => self.expected("a string literal after INDEX_OPTIONS", self.peek_token()),
         }
     }
 

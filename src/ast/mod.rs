@@ -152,7 +152,8 @@ pub mod table_constraints;
 pub use table_constraints::{
     CheckConstraint, ConstraintUsingIndex, ExcludeConstraint, ExcludeConstraintElement,
     ExcludeConstraintOperator, ForeignKeyConstraint, FullTextOrSpatialConstraint, IndexConstraint,
-    NotNullConstraint, PrimaryKeyConstraint, SingleStoreKey, TableConstraint, UniqueConstraint,
+    NotNullConstraint, PrimaryKeyConstraint, SingleStoreIndexOptions, SingleStoreKey,
+    TableConstraint, UniqueConstraint,
 };
 mod operator;
 mod query;
