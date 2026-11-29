@@ -589,6 +589,7 @@ fn parse_aggregate_keep_clause() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 }],
             }))
         ),

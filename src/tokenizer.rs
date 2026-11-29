@@ -256,8 +256,11 @@ pub enum Token {
     AmpersandLeftAngleBracketVerticalBar,
     /// `|&>` PostgreSQL/Redshift geometrical binary operator (Does not extend below?)`
     VerticalBarAmpersandRightAngleBracket,
-    /// `<->` PostgreSQL/Redshift geometrical binary operator (Distance between)
+    /// `<->` PostgreSQL/Redshift geometrical binary operator (Distance between),
+    /// SingleStore vector Euclidean distance
     TwoWayArrow,
+    /// `<*>` SingleStore vector dot product
+    LtAsteriskGt,
     /// `<^` PostgreSQL/Redshift geometrical binary operator (Is below?)
     LeftAngleBracketCaret,
     /// `>^` PostgreSQL/Redshift geometrical binary operator (Is above?)
@@ -399,6 +402,7 @@ impl fmt::Display for Token {
             Token::VerticalBarAmpersandRightAngleBracket => f.write_str("|&>"),
             Token::VerticalBarRightAngleBracket => f.write_str("|>"),
             Token::TwoWayArrow => f.write_str("<->"),
+            Token::LtAsteriskGt => f.write_str("<*>"),
             Token::LeftAngleBracketCaret => f.write_str("<^"),
             Token::RightAngleBracketCaret => f.write_str(">^"),
             Token::QuestionMarkSharp => f.write_str("?#"),
@@ -1922,10 +1926,21 @@ impl<'a> Tokenizer<'a> {
                         // `<+` is not a valid combined operator; treat `<` as the operator
                         // and leave `+` to be tokenized separately.
                         Some('+') => Ok(Some(Token::Lt)),
-                        Some('-') if self.dialect.supports_geometric_types() => {
+                        Some('-')
+                            if self.dialect.supports_geometric_types()
+                                || self.dialect.supports_vector_infix_operators() =>
+                        {
                             if chars.peekable.clone().nth(1) == Some('>') {
                                 chars.next(); // consume `-`
                                 self.consume_for_binop(chars, "<->", Token::TwoWayArrow)
+                            } else {
+                                Ok(Some(Token::Lt))
+                            }
+                        }
+                        Some('*') if self.dialect.supports_vector_infix_operators() => {
+                            if chars.peekable.clone().nth(1) == Some('>') {
+                                chars.next(); // consume `*`
+                                self.consume_for_binop(chars, "<*>", Token::LtAsteriskGt)
                             } else {
                                 Ok(Some(Token::Lt))
                             }

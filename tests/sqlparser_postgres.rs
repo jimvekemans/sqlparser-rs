@@ -3560,6 +3560,7 @@ fn parse_create_indices_with_operator_classes() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 },
                 operator_class: expected_operator_class.clone(),
             };
@@ -3628,6 +3629,7 @@ fn parse_create_indices_with_operator_classes() {
                                     nulls_first: None,
                                 },
                                 with_fill: None,
+                                search_options: None,
                             },
                             operator_class: None
                         },

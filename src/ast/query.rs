@@ -3034,6 +3034,10 @@ pub struct OrderByExpr {
     pub options: OrderByOptions,
     /// Optional `WITH FILL` clause (ClickHouse extension) which specifies how to fill gaps.
     pub with_fill: Option<WithFill>,
+    /// Optional `SEARCH_OPTIONS '<json>'` clause, written before `ASC`/`DESC`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/vector-functions/vector-indexing/)
+    pub search_options: Option<ValueWithSpan>,
 }
 
 impl From<Ident> for OrderByExpr {
@@ -3042,6 +3046,7 @@ impl From<Ident> for OrderByExpr {
             expr: Expr::Identifier(ident),
             options: OrderByOptions::default(),
             with_fill: None,
+            search_options: None,
         }
     }
 }
@@ -3056,6 +3061,9 @@ impl fmt::Display for OrderByExpr {
 impl OrderByExpr {
     /// Writes the modifiers that follow the sort expression (`ASC`/`DESC`, `NULLS`, `WITH FILL`).
     pub(crate) fn fmt_sort_modifiers(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if let Some(search_options) = &self.search_options {
+            write!(f, " SEARCH_OPTIONS {search_options}")?;
+        }
         write!(f, "{}", self.options)?;
         if let Some(with_fill) = &self.with_fill {
             write!(f, " {with_fill}")?

@@ -706,6 +706,7 @@ fn table_constraint_unique_primary_ctor(
                     nulls_first: None,
                 },
                 with_fill: None,
+                search_options: None,
             },
             operator_class: None,
         })
@@ -2888,6 +2889,7 @@ fn parse_update_with_order_by() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 }],
                 order_by
             );
@@ -2915,6 +2917,7 @@ fn parse_update_with_order_by_and_limit() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 }],
                 order_by
             );
@@ -2941,6 +2944,7 @@ fn parse_delete_with_order_by() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 }],
                 order_by
             );

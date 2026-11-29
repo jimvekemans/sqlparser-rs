@@ -3188,6 +3188,7 @@ fn parse_select_order_by() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 },
                 OrderByExpr {
                     expr: Expr::Identifier(Ident::new("fname")),
@@ -3196,6 +3197,7 @@ fn parse_select_order_by() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 },
                 OrderByExpr {
                     expr: Expr::Identifier(Ident::new("id")),
@@ -3204,6 +3206,7 @@ fn parse_select_order_by() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 },
             ]),
             select.order_by.expect("ORDER BY expected").kind
@@ -3229,6 +3232,7 @@ fn parse_select_order_by_limit() {
                     nulls_first: None,
                 },
                 with_fill: None,
+                search_options: None,
             },
             OrderByExpr {
                 expr: Expr::Identifier(Ident::new("fname")),
@@ -3237,6 +3241,7 @@ fn parse_select_order_by_limit() {
                     nulls_first: None,
                 },
                 with_fill: None,
+                search_options: None,
             },
         ]),
         select.order_by.expect("ORDER BY expected").kind
@@ -3350,6 +3355,7 @@ fn parse_select_order_by_not_support_all() {
                     nulls_first: None,
                 },
                 with_fill: None,
+                search_options: None,
             }]),
         ),
         (
@@ -3361,6 +3367,7 @@ fn parse_select_order_by_not_support_all() {
                     nulls_first: Some(true),
                 },
                 with_fill: None,
+                search_options: None,
             }]),
         ),
         (
@@ -3372,6 +3379,7 @@ fn parse_select_order_by_not_support_all() {
                     nulls_first: Some(false),
                 },
                 with_fill: None,
+                search_options: None,
             }]),
         ),
     ];
@@ -3395,6 +3403,7 @@ fn parse_select_order_by_nulls_order() {
                     nulls_first: Some(true),
                 },
                 with_fill: None,
+                search_options: None,
             },
             OrderByExpr {
                 expr: Expr::Identifier(Ident::new("fname")),
@@ -3403,6 +3412,7 @@ fn parse_select_order_by_nulls_order() {
                     nulls_first: Some(false),
                 },
                 with_fill: None,
+                search_options: None,
             },
         ]),
         select.order_by.expect("ORDER BY expeccted").kind
@@ -3721,6 +3731,7 @@ fn parse_select_qualify() {
                             nulls_first: None,
                         },
                         with_fill: None,
+                        search_options: None,
                     }],
                     window_frame: None,
                 })),
@@ -4160,6 +4171,7 @@ fn parse_listagg() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 },
                 OrderByExpr {
                     expr: Expr::Identifier(Ident {
@@ -4172,6 +4184,7 @@ fn parse_listagg() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 },
             ],
             keep: None,
@@ -6821,6 +6834,7 @@ fn parse_window_functions() {
                         nulls_first: None,
                     },
                     with_fill: None,
+                    search_options: None,
                 }],
                 window_frame: None,
             })),
@@ -7050,6 +7064,7 @@ fn test_parse_named_window() {
                             nulls_first: None,
                         },
                         with_fill: None,
+                        search_options: None,
                     }],
                     window_frame: None,
                 }),
@@ -10849,6 +10864,7 @@ fn parse_create_index() {
             column: OrderByExpr {
                 expr: Expr::Identifier(Ident::new("name")),
                 with_fill: None,
+                search_options: None,
                 options: OrderByOptions {
                     sort: None,
                     nulls_first: None,
@@ -10860,6 +10876,7 @@ fn parse_create_index() {
             column: OrderByExpr {
                 expr: Expr::Identifier(Ident::new("age")),
                 with_fill: None,
+                search_options: None,
                 options: OrderByOptions {
                     sort: Some(OrderBySort::Desc),
                     nulls_first: None,
@@ -10895,6 +10912,7 @@ fn test_create_index_with_using_function() {
             column: OrderByExpr {
                 expr: Expr::Identifier(Ident::new("name")),
                 with_fill: None,
+                search_options: None,
                 options: OrderByOptions {
                     sort: None,
                     nulls_first: None,
@@ -10906,6 +10924,7 @@ fn test_create_index_with_using_function() {
             column: OrderByExpr {
                 expr: Expr::Identifier(Ident::new("age")),
                 with_fill: None,
+                search_options: None,
                 options: OrderByOptions {
                     sort: Some(OrderBySort::Desc),
                     nulls_first: None,
@@ -10959,6 +10978,7 @@ fn test_create_index_with_with_clause() {
                 nulls_first: None,
             },
             with_fill: None,
+            search_options: None,
         },
         operator_class: None,
     }];
@@ -14981,6 +15001,7 @@ fn test_match_recognize() {
                     nulls_first: None,
                 },
                 with_fill: None,
+                search_options: None,
             }],
             measures: vec![
                 Measure {

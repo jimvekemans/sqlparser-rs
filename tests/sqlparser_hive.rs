@@ -175,6 +175,7 @@ fn create_table_with_clustered_by() {
                                 nulls_first: None,
                             },
                             with_fill: None,
+                            search_options: None,
                         },
                         OrderByExpr {
                             expr: Expr::Identifier(Ident::new("b")),
@@ -183,6 +184,7 @@ fn create_table_with_clustered_by() {
                                 nulls_first: None,
                             },
                             with_fill: None,
+                            search_options: None,
                         },
                     ]),
                     num_buckets: Value::Number("4".parse().unwrap(), false),

@@ -978,6 +978,7 @@ define_keywords!(
     SCOPE,
     SCROLL,
     SEARCH,
+    SEARCH_OPTIONS,
     SECOND,
     SECONDARY,
     SECONDARY_ENGINE_ATTRIBUTE,
