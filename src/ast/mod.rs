@@ -7050,6 +7050,15 @@ pub enum MinMaxValue {
 pub enum OnInsert {
     /// ON DUPLICATE KEY UPDATE (MySQL when the key already exists, then execute an update instead)
     DuplicateKeyUpdate(Vec<Assignment>),
+    /// `ON DUPLICATE KEY DELETE WHEN <expr> ELSE UPDATE <assignments>` (SingleStore)
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/insert/>.
+    DuplicateKeyDelete {
+        /// Condition under which the existing row is deleted.
+        when: Expr,
+        /// Assignments applied when the condition is not met.
+        else_update: Vec<Assignment>,
+    },
     /// ON CONFLICT is a PostgreSQL and Sqlite extension
     OnConflict(OnConflict),
 }
@@ -7135,6 +7144,11 @@ impl fmt::Display for OnInsert {
                 f,
                 " ON DUPLICATE KEY UPDATE {}",
                 display_comma_separated(expr)
+            ),
+            Self::DuplicateKeyDelete { when, else_update } => write!(
+                f,
+                " ON DUPLICATE KEY DELETE WHEN {when} ELSE UPDATE {}",
+                display_comma_separated(else_update)
             ),
             Self::OnConflict(o) => write!(f, "{o}"),
         }

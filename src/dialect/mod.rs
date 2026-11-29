@@ -1474,6 +1474,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the dialect supports
+    /// `INSERT ... ON DUPLICATE KEY DELETE WHEN <expr> ELSE UPDATE <assignments>`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/insert/)
+    fn supports_on_duplicate_key_delete(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports `VECTOR INDEX` and `MULTI VALUE INDEX`
     /// definitions in `CREATE TABLE`.
     ///

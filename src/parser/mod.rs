@@ -20594,10 +20594,19 @@ impl<'a> Parser<'a> {
                 } else {
                     self.expect_keyword_is(Keyword::DUPLICATE)?;
                     self.expect_keyword_is(Keyword::KEY)?;
-                    self.expect_keyword_is(Keyword::UPDATE)?;
-                    let l = self.parse_comma_separated(Parser::parse_assignment)?;
+                    if self.dialect.supports_on_duplicate_key_delete()
+                        && self.parse_keywords(&[Keyword::DELETE, Keyword::WHEN])
+                    {
+                        let when = self.parse_expr()?;
+                        self.expect_keywords(&[Keyword::ELSE, Keyword::UPDATE])?;
+                        let else_update = self.parse_comma_separated(Parser::parse_assignment)?;
+                        Some(OnInsert::DuplicateKeyDelete { when, else_update })
+                    } else {
+                        self.expect_keyword_is(Keyword::UPDATE)?;
+                        let l = self.parse_comma_separated(Parser::parse_assignment)?;
 
-                    Some(OnInsert::DuplicateKeyUpdate(l))
+                        Some(OnInsert::DuplicateKeyUpdate(l))
+                    }
                 }
             } else {
                 None

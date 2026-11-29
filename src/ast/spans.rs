@@ -1559,6 +1559,9 @@ impl Spanned for OnInsert {
     fn span(&self) -> Span {
         match self {
             OnInsert::DuplicateKeyUpdate(vec) => union_spans(vec.iter().map(|i| i.span())),
+            OnInsert::DuplicateKeyDelete { when, else_update } => when
+                .span()
+                .union(&union_spans(else_update.iter().map(|i| i.span()))),
             OnInsert::OnConflict(on_conflict) => on_conflict.span(),
         }
     }
