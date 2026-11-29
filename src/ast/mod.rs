@@ -787,6 +787,29 @@ impl fmt::Display for JsonPath {
     }
 }
 
+/// The result type requested by a SingleStore JSON key access, see [`Expr::JsonKeyAccess`].
+#[derive(Debug, Copy, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum JsonKeyAccessKind {
+    /// `<expr>::<key>`, returns JSON.
+    Json,
+    /// `<expr>::$<key>`, returns unquoted text.
+    Text,
+    /// `<expr>::%<key>`, returns a double.
+    Double,
+}
+
+impl fmt::Display for JsonKeyAccessKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Json => "::",
+            Self::Text => "::$",
+            Self::Double => "::%",
+        })
+    }
+}
+
 /// The syntax used for in a cast expression.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -1172,6 +1195,17 @@ pub enum Expr {
         ///
         /// [MSSQL]: https://learn.microsoft.com/en-us/sql/t-sql/functions/cast-and-convert-transact-sql?view=sql-server-ver16#style
         styles: Vec<Expr>,
+    },
+    /// SingleStore JSON key access, e.g. `col::key`, `col::$key` or `col::%key`.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/json-functions/>.
+    JsonKeyAccess {
+        /// The JSON value being accessed.
+        value: Box<Expr>,
+        /// Which operator was used, and therefore the result type.
+        kind: JsonKeyAccessKind,
+        /// The object key, or a backtick-quoted array index.
+        key: Ident,
     },
     /// `CAST` an expression to a different data type e.g. `CAST(foo AS VARCHAR(123))`
     Cast {
@@ -2064,6 +2098,7 @@ impl fmt::Display for Expr {
                 }
                 write!(f, ")")
             }
+            Expr::JsonKeyAccess { value, kind, key } => write!(f, "{value}{kind}{key}"),
             Expr::Cast {
                 kind,
                 expr,
@@ -8155,6 +8190,10 @@ pub enum AssignmentTarget {
     ColumnName(ObjectName),
     /// A tuple of columns
     Tuple(Vec<ObjectName>),
+    /// A key inside a JSON column, e.g. `col::key`, see [`Expr::JsonKeyAccess`].
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/json-functions/)
+    JsonKeyAccess(Box<Expr>),
 }
 
 impl fmt::Display for AssignmentTarget {
@@ -8162,6 +8201,7 @@ impl fmt::Display for AssignmentTarget {
         match self {
             AssignmentTarget::ColumnName(column) => write!(f, "{column}"),
             AssignmentTarget::Tuple(columns) => write!(f, "({})", display_comma_separated(columns)),
+            AssignmentTarget::JsonKeyAccess(expr) => write!(f, "{expr}"),
         }
     }
 }

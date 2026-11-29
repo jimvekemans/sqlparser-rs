@@ -7214,10 +7214,11 @@ fn parse_literal_timestamp_with_time_zone() {
 
 #[test]
 fn parse_interval_all() {
+    let dialects = all_dialects_where(|d| !d.supports_json_colon_operators());
     // these intervals expressions all work with both variants of INTERVAL
 
     let sql = "SELECT INTERVAL '1-1' YEAR TO MONTH";
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
     assert_eq!(
         &Expr::Interval(Interval {
             value: Box::new(Expr::Value(
@@ -7232,7 +7233,7 @@ fn parse_interval_all() {
     );
 
     let sql = "SELECT INTERVAL '01:01.01' MINUTE (5) TO SECOND (5)";
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
     assert_eq!(
         &Expr::Interval(Interval {
             value: Box::new(Expr::Value(
@@ -7247,7 +7248,7 @@ fn parse_interval_all() {
     );
 
     let sql = "SELECT INTERVAL '1' SECOND (5, 4)";
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
     assert_eq!(
         &Expr::Interval(Interval {
             value: Box::new(Expr::Value(
@@ -7262,7 +7263,7 @@ fn parse_interval_all() {
     );
 
     let sql = "SELECT INTERVAL '10' HOUR";
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
     assert_eq!(
         &Expr::Interval(Interval {
             value: Box::new(Expr::Value(
@@ -7277,7 +7278,7 @@ fn parse_interval_all() {
     );
 
     let sql = "SELECT INTERVAL 5 DAY";
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
     assert_eq!(
         &Expr::Interval(Interval {
             value: Box::new(Expr::value(number("5"))),
@@ -7306,7 +7307,7 @@ fn parse_interval_all() {
     );
 
     let sql = "SELECT INTERVAL '10' HOUR (1)";
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
     assert_eq!(
         &Expr::Interval(Interval {
             value: Box::new(Expr::Value(
@@ -7332,13 +7333,13 @@ fn parse_interval_all() {
         result.unwrap_err(),
     );
 
-    verified_only_select("SELECT INTERVAL '1' YEAR");
-    verified_only_select("SELECT INTERVAL '1' MONTH");
+    dialects.verified_only_select("SELECT INTERVAL '1' YEAR");
+    dialects.verified_only_select("SELECT INTERVAL '1' MONTH");
     dialects.verified_only_select("SELECT INTERVAL '1' WEEK");
-    verified_only_select("SELECT INTERVAL '1' DAY");
-    verified_only_select("SELECT INTERVAL '1' HOUR");
-    verified_only_select("SELECT INTERVAL '1' MINUTE");
-    verified_only_select("SELECT INTERVAL '1' SECOND");
+    dialects.verified_only_select("SELECT INTERVAL '1' DAY");
+    dialects.verified_only_select("SELECT INTERVAL '1' HOUR");
+    dialects.verified_only_select("SELECT INTERVAL '1' MINUTE");
+    dialects.verified_only_select("SELECT INTERVAL '1' SECOND");
     dialects.verified_only_select("SELECT INTERVAL '1' YEARS");
     dialects.verified_only_select("SELECT INTERVAL '1' MONTHS");
     dialects.verified_only_select("SELECT INTERVAL '1' WEEKS");
@@ -7346,20 +7347,20 @@ fn parse_interval_all() {
     dialects.verified_only_select("SELECT INTERVAL '1' HOURS");
     dialects.verified_only_select("SELECT INTERVAL '1' MINUTES");
     dialects.verified_only_select("SELECT INTERVAL '1' SECONDS");
-    verified_only_select("SELECT INTERVAL '1' YEAR TO MONTH");
-    verified_only_select("SELECT INTERVAL '1' DAY TO HOUR");
-    verified_only_select("SELECT INTERVAL '1' DAY TO MINUTE");
-    verified_only_select("SELECT INTERVAL '1' DAY TO SECOND");
-    verified_only_select("SELECT INTERVAL '1' HOUR TO MINUTE");
-    verified_only_select("SELECT INTERVAL '1' HOUR TO SECOND");
-    verified_only_select("SELECT INTERVAL '1' MINUTE TO SECOND");
-    verified_only_select("SELECT INTERVAL 1 YEAR");
-    verified_only_select("SELECT INTERVAL 1 MONTH");
+    dialects.verified_only_select("SELECT INTERVAL '1' YEAR TO MONTH");
+    dialects.verified_only_select("SELECT INTERVAL '1' DAY TO HOUR");
+    dialects.verified_only_select("SELECT INTERVAL '1' DAY TO MINUTE");
+    dialects.verified_only_select("SELECT INTERVAL '1' DAY TO SECOND");
+    dialects.verified_only_select("SELECT INTERVAL '1' HOUR TO MINUTE");
+    dialects.verified_only_select("SELECT INTERVAL '1' HOUR TO SECOND");
+    dialects.verified_only_select("SELECT INTERVAL '1' MINUTE TO SECOND");
+    dialects.verified_only_select("SELECT INTERVAL 1 YEAR");
+    dialects.verified_only_select("SELECT INTERVAL 1 MONTH");
     dialects.verified_only_select("SELECT INTERVAL 1 WEEK");
-    verified_only_select("SELECT INTERVAL 1 DAY");
-    verified_only_select("SELECT INTERVAL 1 HOUR");
-    verified_only_select("SELECT INTERVAL 1 MINUTE");
-    verified_only_select("SELECT INTERVAL 1 SECOND");
+    dialects.verified_only_select("SELECT INTERVAL 1 DAY");
+    dialects.verified_only_select("SELECT INTERVAL 1 HOUR");
+    dialects.verified_only_select("SELECT INTERVAL 1 MINUTE");
+    dialects.verified_only_select("SELECT INTERVAL 1 SECOND");
     dialects.verified_only_select("SELECT INTERVAL 1 YEARS");
     dialects.verified_only_select("SELECT INTERVAL 1 MONTHS");
     dialects.verified_only_select("SELECT INTERVAL 1 WEEKS");
@@ -7367,7 +7368,7 @@ fn parse_interval_all() {
     dialects.verified_only_select("SELECT INTERVAL 1 HOURS");
     dialects.verified_only_select("SELECT INTERVAL 1 MINUTES");
     dialects.verified_only_select("SELECT INTERVAL 1 SECONDS");
-    verified_only_select(
+    all_dialects_where(|d| !d.supports_json_colon_operators()).verified_only_select(
         "SELECT '2 years 15 months 100 weeks 99 hours 123456789 milliseconds'::INTERVAL",
     );
 }
@@ -7584,7 +7585,8 @@ fn interval_disallow_interval_expr_double_colon() {
 
 #[test]
 fn parse_text_type_modifier_double_colon_cast() {
-    let expr = verified_expr("ID::TEXT(16777216)");
+    let dialects = all_dialects_where(|d| !d.supports_json_colon_operators());
+    let expr = dialects.verified_expr("ID::TEXT(16777216)");
     assert_eq!(
         expr,
         Expr::Cast {
@@ -8029,8 +8031,9 @@ fn parse_table_function() {
 
 #[test]
 fn parse_select_with_alias_and_column_defs() {
+    let dialects = all_dialects_where(|d| !d.supports_json_colon_operators());
     let sql = r#"SELECT * FROM jsonb_to_record('{"a": "x", "b": 2}'::JSONB) AS x (a TEXT, b INT)"#;
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
 
     match only(&select.from) {
         TableWithJoins {
@@ -10409,8 +10412,9 @@ fn parse_set_role_as_variable() {
 
 #[test]
 fn parse_double_colon_cast_at_timezone() {
+    let dialects = all_dialects_where(|d| !d.supports_json_colon_operators());
     let sql = "SELECT '2001-01-01T00:00:00.000Z'::TIMESTAMP AT TIME ZONE 'Europe/Brussels' FROM t";
-    let select = verified_only_select(sql);
+    let select = dialects.verified_only_select(sql);
 
     assert_eq!(
         &Expr::AtTimeZone {
@@ -23765,7 +23769,7 @@ fn test_select_where_with_ilike_any_escape() {
 
 #[test]
 fn parse_try_cast_shortcut() {
-    let dialects = all_dialects();
+    let dialects = all_dialects_where(|d| !d.supports_json_colon_operators());
     for sql in [
         "SELECT v?::INT + 1",
         "SELECT 1 + '2'?::INT",

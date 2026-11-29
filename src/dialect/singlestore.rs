@@ -232,4 +232,8 @@ impl Dialect for SingleStoreDialect {
     fn is_column_alias(&self, kw: &Keyword, parser: &mut Parser) -> bool {
         *kw != Keyword::ON && MYSQL.is_column_alias(kw, parser)
     }
+
+    fn supports_json_colon_operators(&self) -> bool {
+        true
+    }
 }

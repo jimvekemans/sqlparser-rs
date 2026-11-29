@@ -4362,6 +4362,23 @@ impl<'a> Parser<'a> {
                     tok.span.start
                 ),
             }
+        } else if self.dialect.supports_json_colon_operators()
+            && matches!(
+                tok.token,
+                Token::DoubleColon | Token::DoubleColonDollar | Token::DoubleColonPercent
+            )
+        {
+            let kind = match tok.token {
+                Token::DoubleColonDollar => JsonKeyAccessKind::Text,
+                Token::DoubleColonPercent => JsonKeyAccessKind::Double,
+                _ => JsonKeyAccessKind::Json,
+            };
+            let key = self.parse_json_key_access_key()?;
+            Ok(Expr::JsonKeyAccess {
+                value: Box::new(expr),
+                kind,
+                key,
+            })
         } else if matches!(
             tok.token,
             Token::DoubleColon | Token::QuestionDoubleColon | Token::ColonGt | Token::BangColonGt
@@ -15252,6 +15269,34 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Parse `<column>::<key>...` as the target of an assignment, if the dialect has
+    /// JSON key access and the target is one.
+    fn maybe_parse_json_key_assignment_target(
+        &mut self,
+    ) -> Result<Option<AssignmentTarget>, ParserError> {
+        if !self.dialect.supports_json_colon_operators() {
+            return Ok(None);
+        }
+        self.maybe_parse(|parser| {
+            let precedence = parser.dialect.prec_value(Precedence::Eq);
+            match parser.parse_subexpr(precedence)? {
+                expr @ Expr::JsonKeyAccess { .. } => {
+                    Ok(AssignmentTarget::JsonKeyAccess(Box::new(expr)))
+                }
+                _ => parser.expected_ref("a JSON key access", parser.peek_token_ref()),
+            }
+        })
+    }
+
+    /// Parse the key after `::`, `::$` or `::%`: a word or a backtick-quoted name.
+    fn parse_json_key_access_key(&mut self) -> Result<Ident, ParserError> {
+        let next_token = self.next_token();
+        match next_token.token {
+            Token::Word(w) => Ok(w.into_ident(next_token.span)),
+            _ => self.expected("a JSON key", next_token),
+        }
+    }
+
     /// On BigQuery, hyphens are permitted in unquoted identifiers inside of a FROM or
     /// TABLE clause.
     ///
@@ -20562,6 +20607,8 @@ impl<'a> Parser<'a> {
             let columns = self.parse_comma_separated(|p| p.parse_object_name(false))?;
             self.expect_token(&Token::RParen)?;
             Ok(AssignmentTarget::Tuple(columns))
+        } else if let Some(target) = self.maybe_parse_json_key_assignment_target()? {
+            Ok(target)
         } else {
             let column = self.parse_object_name(false)?;
             Ok(AssignmentTarget::ColumnName(column))

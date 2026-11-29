@@ -1638,6 +1638,7 @@ impl Spanned for AssignmentTarget {
         match self {
             AssignmentTarget::ColumnName(object_name) => object_name.span(),
             AssignmentTarget::Tuple(vec) => union_spans(vec.iter().map(|i| i.span())),
+            AssignmentTarget::JsonKeyAccess(expr) => expr.span(),
         }
     }
 }
@@ -1789,6 +1790,11 @@ impl Spanned for Expr {
                 data_type: _,
                 format: _,
             } => expr.span(),
+            Expr::JsonKeyAccess {
+                value,
+                kind: _,
+                key,
+            } => value.span().union(&key.span),
             Expr::AtTimeZone {
                 timestamp,
                 time_zone,
