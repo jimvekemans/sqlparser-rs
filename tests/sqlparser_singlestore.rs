@@ -3063,3 +3063,49 @@ fn truncated_procedures_never_panic() {
         let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
     }
 }
+
+#[test]
+#[ignore = "valid on SingleStore: statement forms that are not implemented"]
+fn statements_not_implemented() {
+    for sql in [
+        "SELECT a FROM s INTO @v",
+        "SELECT a FROM s INTO OUTFILE '/x.csv' FIELDS TERMINATED BY ','",
+        "SELECT a FROM s ORDER BY a LIMIT 1 INTO OUTFILE '/x.csv'",
+        "SELECT a FROM s INTO FS '/x.csv'",
+        "ANALYZE TABLE s COLUMNS a, b ENABLE",
+        "DROP TABLE IF EXISTS t FORCE",
+        "CREATE DATABASE IF NOT EXISTS d PARTITIONS 2",
+        "PROFILE SELECT a FROM s",
+        "SHOW CREATE AGGREGATE agg1",
+    ] {
+        singlestore().parse_sql_statements(sql).expect(sql);
+    }
+}
+
+#[test]
+#[ignore = "syntax errors on SingleStore that the parser accepts"]
+fn engine_syntax_errors_the_parser_accepts() {
+    for sql in [
+        "SELECT v <*> w <*> w FROM j",
+        "SELECT v <-> w <-> w FROM j",
+        "SELECT v <*> w + v <*> w FROM j",
+        "SELECT a::$b::c",
+        "SELECT (a)::b FROM j",
+        "SELECT '{\"a\":1}'::a",
+        "SELECT a :> JSON::b",
+        "SELECT x::INT",
+        "SELECT -1 :> UNSIGNED",
+        "SELECT a :> INT NOT IN (1), a :> INT NOT BETWEEN 1 AND 2, a :> TEXT NOT LIKE 'x' FROM s",
+        "SELECT a NOT NULL FROM s",
+        "CREATE TABLE t (shard INT)",
+        "CREATE OR REPLACE ROWSTORE TABLE t (a INT)",
+        "CREATE TABLE t (a INT) AUTOSTATS_ENABLED TRUE",
+        "STOP PIPELINE IF RUNNING p DETACH",
+        "CREATE PIPELINE p AS LOAD DATA FS '/x' INTO TABLE t MAX_ERRORS 5",
+        "CALL p2",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE e EXCEPTION; BEGIN RAISE e; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x + = 1; END",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+}
