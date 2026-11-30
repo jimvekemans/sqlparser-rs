@@ -2483,3 +2483,583 @@ fn show_create_table_output() {
         );
     }
 }
+
+#[test]
+fn procedure_and_function_statements() {
+    for sql in [
+        "CALL p1(1, 'a')",
+        "CALL db.p1(1, 'a')",
+        "CALL p2()",
+        "DROP PROCEDURE IF EXISTS p1",
+        "SHOW CREATE PROCEDURE p1",
+        "SHOW PROCEDURES",
+        "SELECT f1(2), f2(1, 'a') FROM s",
+        "SELECT * FROM f3(1)",
+        "DROP FUNCTION IF EXISTS f4",
+        "SHOW FUNCTIONS",
+        "SHOW FUNCTIONS LIKE 'f%'",
+        "SHOW CREATE FUNCTION f1",
+        "SHOW AGGREGATES",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+}
+
+#[test]
+fn procedural_sql_definitions() {
+    for sql in [
+        "CREATE PROCEDURE p1() AS BEGIN ECHO SELECT 1; END",
+        "CREATE OR REPLACE PROCEDURE p1(a INT, b VARCHAR(10) NOT NULL DEFAULT 'x') AS BEGIN INSERT INTO s VALUES (a, 1); END",
+        "CREATE OR REPLACE PROCEDURE p2() RETURNS INT AS BEGIN RETURN 1; END",
+        "CREATE OR REPLACE PROCEDURE p3() AS DECLARE x INT = 1; y TEXT; BEGIN x = x + 1; x += 1; y = 'a'; END",
+        "CREATE OR REPLACE PROCEDURE p4(x INT) AS BEGIN IF x > 1 THEN ECHO SELECT 'big'; ELSIF x = 1 THEN ECHO SELECT 'one'; ELSE ECHO SELECT 'small'; END IF; END",
+        "CREATE OR REPLACE PROCEDURE p5() AS DECLARE x INT = 0; BEGIN WHILE x < 10 LOOP x += 1; END LOOP; FOR i IN 1 .. 10 LOOP x += i; END LOOP; LOOP EXIT WHEN x > 100; x += 1; CONTINUE; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE p7() AS BEGIN START TRANSACTION; INSERT INTO s VALUES (1, 1); COMMIT; EXCEPTION WHEN ER_DUP_ENTRY THEN ROLLBACK; WHEN OTHERS THEN ROLLBACK; RAISE; END",
+        "CREATE OR REPLACE PROCEDURE p8(t TEXT) AS BEGIN EXECUTE IMMEDIATE CONCAT('TRUNCATE TABLE ', t); RAISE user_exception('boom'); END",
+        "CREATE OR REPLACE PROCEDURE p9() AS DECLARE arr ARRAY(INT) = CREATE_ARRAY(3); rec RECORD(a INT, b TEXT) = ROW(1, 'x'); BEGIN arr[0] = rec.a; ECHO SELECT arr[0] AS v, LENGTH(arr) AS n; END",
+        "CREATE OR REPLACE PROCEDURE p10() AUTHORIZE AS CURRENT_USER AS BEGIN CALL p1(1, 'a'); END",
+        "CREATE OR REPLACE TEMPORARY PROCEDURE p12() AS BEGIN ECHO SELECT 1; END",
+        "CREATE OR REPLACE PROCEDURE p13(x INT) RETURNS QUERY(a INT) AS DECLARE q QUERY(a INT) = SELECT a FROM s WHERE a > x; BEGIN RETURN q; END",
+        "CREATE OR REPLACE PROCEDURE p14() AS DECLARE x INT = 1; BEGIN DECLARE y INT = 2; BEGIN x = y; END; END",
+        "CREATE OR REPLACE PROCEDURE p15() AS BEGIN RETURN; END",
+        "ECHO p2()",
+        "CREATE OR REPLACE FUNCTION f1(a INT) RETURNS INT AS BEGIN RETURN a + 1; END",
+        "CREATE OR REPLACE FUNCTION f2(a INT NOT NULL, b TEXT) RETURNS TEXT NOT NULL AS DECLARE r TEXT = b; BEGIN IF a > 1 THEN r = CONCAT(r, 'x'); END IF; RETURN r; END",
+        "CREATE OR REPLACE FUNCTION f3(x INT) RETURNS TABLE AS RETURN SELECT a, b FROM s WHERE a = x",
+        "CREATE OR REPLACE EXTERNAL FUNCTION ef1(a INT) RETURNS INT AS REMOTE SERVICE 'http://localhost:1/x' FORMAT JSON",
+        "CREATE OR REPLACE AGGREGATE agg1(INT) RETURNS INT WITH STATE INT INITIALIZE WITH f4 ITERATE WITH f1 MERGE WITH f1 TERMINATE WITH f1",
+        "DROP AGGREGATE IF EXISTS agg1",
+        "DO DECLARE x INT = 1; BEGIN ECHO SELECT x; END",
+        "DO BEGIN ECHO SELECT 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 5; BEGIN x -= 1; x *= 2; x /= 2; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 5; BEGIN x := 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 5; BEGIN x %= 2; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN LOOP x += 1; EXIT; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN WHILE x < 3 LOOP x += 1; CONTINUE WHEN x = 1; EXIT WHEN x = 2; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN <<outer>> LOOP EXIT outer; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN FOR i IN REVERSE 1 .. 10 LOOP x += i; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN FOR i IN 1 .. 10 BY 2 LOOP x += i; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; a ARRAY(INT) = CREATE_ARRAY(2); BEGIN FOR e IN a LOOP x += e; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN FOR i IN x .. x + 3 LOOP x += 1; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN IF x = 0 THEN x = 1; ELSEIF x = 1 THEN x = 2; END IF; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN IF x = 0 THEN x = 1; ELSE IF x = 1 THEN x = 2; END IF; END IF; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN CASE x WHEN 0 THEN x = 1; ELSE x = 2; END CASE; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT DEFAULT 1; y INT NOT NULL = 2; z TEXT NULL; BEGIN x = y; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT := 1; BEGIN x = 2; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN INSERT INTO s VALUES (1, 1); EXCEPTION WHEN ER_DUP_ENTRY OR ER_BAD_NULL_ERROR THEN ROLLBACK; WHEN OTHERS THEN RAISE; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT; BEGIN SELECT a INTO x FROM s LIMIT 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT; y INT; BEGIN SELECT a, b INTO x, y FROM s LIMIT 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE q QUERY(a INT) = SELECT a FROM s; x INT; BEGIN x = SCALAR(q); END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT; BEGIN EXECUTE IMMEDIATE 'SELECT 1' INTO x; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN ECHO p2(); END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN BEGIN END; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN DECLARE x INT; BEGIN x = 1; EXCEPTION WHEN OTHERS THEN x = 2; END; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE r RECORD(a INT, b TEXT) = ROW(1, 'x'); m ARRAY(ARRAY(INT)) = CREATE_ARRAY(2); BEGIN r.a = 2; m[0] = CREATE_ARRAY(1); m[0][0] = r.a; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN COMMIT; ROLLBACK; START TRANSACTION; SET @v = 1; TRUNCATE TABLE s; CREATE TABLE IF NOT EXISTS zz (a INT); DROP TABLE IF EXISTS zz; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN UPDATE s SET b = x WHERE a = x; DELETE FROM s WHERE a = x; INSERT INTO s SELECT a, b FROM s WHERE a = x; END",
+        "CREATE OR REPLACE PROCEDURE pp(a INT DEFAULT 1, b TEXT NOT NULL, c ARRAY(INT), d QUERY(x INT), e RECORD(x INT) NULL) AS BEGIN END",
+        "CREATE OR REPLACE PROCEDURE pp() RETURNS INT NOT NULL AS BEGIN RETURN 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() RETURNS ARRAY(INT) AS BEGIN RETURN CREATE_ARRAY(1); END",
+        "CREATE OR REPLACE PROCEDURE pp() RETURNS INT AUTHORIZE AS CURRENT_USER AS BEGIN RETURN 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() DEFINER = CURRENT_USER AS BEGIN END",
+        "CREATE OR REPLACE PROCEDURE sqlparser_probe.pp() AS BEGIN END",
+        "CREATE OR REPLACE FUNCTION ff(a INT DEFAULT 1) RETURNS INT DEFINER = CURRENT_USER AS BEGIN RETURN a; END",
+        "CREATE OR REPLACE FUNCTION ff(a INT) RETURNS TABLE AS RETURN SELECT a AS x",
+        "CREATE OR REPLACE TEMPORARY FUNCTION ff(a INT) RETURNS INT AS BEGIN RETURN a; END",
+        "CREATE OR REPLACE EXTERNAL FUNCTION ef2(a INT, b TEXT) RETURNS TEXT AS REMOTE SERVICE 'http://localhost:1/x' FORMAT ROWDAT_1",
+        "CREATE OR REPLACE EXTERNAL FUNCTION ef3(a INT) RETURNS TABLE(x INT) AS REMOTE SERVICE 'http://localhost:1/x' FORMAT JSON",
+        "CREATE OR REPLACE AGGREGATE ag2(INT, TEXT) RETURNS INT WITH STATE RECORD(a INT) INITIALIZE WITH f1 ITERATE WITH f1 MERGE WITH f1 TERMINATE WITH f1 SERIALIZE WITH f1 DESERIALIZE WITH f1",
+        "DO DECLARE x INT = 1; BEGIN x = 2; END",
+        "ECHO p2",
+        "ECHO sqlparser_probe.p2()",
+        "ECHO SELECT 1",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE count INT = 0; status TEXT; value INT; key INT; end_date DATE; result INT; BEGIN count = count + 1; status = 'x'; value = 1; key = 2; result = count; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE loop_count INT = 0; exit_code INT; echo_on INT; state INT; record INT; BEGIN loop_count += 1; exit_code = 0; echo_on = 1; state = 1; record = 2; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN <<outer>> LOOP <<inner>> WHILE x < 5 LOOP x += 1; EXIT outer WHEN x > 3; CONTINUE inner WHEN x = 1; END LOOP; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN <<o>> LOOP EXIT o; END LOOP o; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN <<blk>> BEGIN ECHO SELECT 1; END; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE q QUERY(a INT, b INT); BEGIN q = SELECT a, b FROM s; ECHO SELECT * FROM q; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE q QUERY(a INT) = SELECT a FROM s WHERE a > 1 ORDER BY a LIMIT 3; BEGIN ECHO SELECT COUNT(*) FROM q; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE a ARRAY(INT) = CREATE_ARRAY(4); m ARRAY(ARRAY(INT)) = CREATE_ARRAY(2); r RECORD(a INT, b TEXT) = ROW(1, 'x'); i INT = 0; BEGIN a[i + 1] = a[i]; r.b = CONCAT(r.b, 'x'); m[0] = a; m[0][i] += 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN IF x = 0 THEN x = 1; ELSEIF x = 1 THEN x = 2; ELSIF x = 2 THEN x = 3; ELSE IF x > 5 THEN x = 0; ELSE x = 9; END IF; END IF; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; y INT; BEGIN CASE WHEN x = 1 THEN y = 2; WHEN x = 2 THEN y = 3; END CASE; CASE x WHEN 1 THEN y = 2; ELSE y = CASE x WHEN 2 THEN 3 ELSE 4 END; END CASE; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE a VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'x'; b DECIMAL(10,2) = 1.5; c JSON = '{}'; d DATETIME(6) = NOW(6); e ARRAY(ARRAY(INT)); f RECORD(a INT, b ARRAY(TEXT)); g QUERY(a INT NOT NULL); BEGIN a = 'y'; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN BEGIN INSERT INTO s VALUES (1, 1); EXCEPTION WHEN ER_DUP_ENTRY THEN BEGIN ROLLBACK; EXCEPTION WHEN OTHERS THEN RAISE; END; WHEN OTHERS THEN RAISE user_exception(CONCAT('x', 'y')); END; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN ECHO WITH c AS (SELECT 1 AS a) SELECT * FROM c; ECHO (SELECT 1); END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT; BEGIN EXECUTE IMMEDIATE 'SELECT 1' INTO x; EXECUTE IMMEDIATE CONCAT('SELECT ', x); SELECT a INTO x FROM s LIMIT 1; INSERT INTO s SELECT a, b FROM s LIMIT 0; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN SET x = 2; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN RETURN; END",
+        "CREATE OR REPLACE FUNCTION ff2(a INT) RETURNS INT AS DECLARE x INT = a; BEGIN WHILE x > 10 LOOP x = x - 10; END LOOP; RETURN x; END",
+        "CREATE OR REPLACE FUNCTION ff3(a ARRAY(INT) NOT NULL) RETURNS RECORD(n INT, s INT) NULL AS BEGIN RETURN ROW(LENGTH(a), 0); END",
+        "CREATE OR REPLACE FUNCTION tv2(lo INT, hi INT DEFAULT 10) RETURNS TABLE AS RETURN SELECT a, b FROM s WHERE a BETWEEN lo AND hi ORDER BY a",
+        "DO BEGIN INSERT INTO s VALUES (1, 1); EXCEPTION WHEN OTHERS THEN ROLLBACK; END",
+        "ECHO SELECT 1 AS a",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN <<blk>> DECLARE y INT = 1; BEGIN EXIT blk WHEN y = 1; y = 2; END blk; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN <<o>> WHILE x < 1 LOOP x += 1; END LOOP o; <<f>> FOR i IN 1 .. 2 LOOP CONTINUE f; END LOOP f; END",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+}
+
+#[test]
+fn procedural_sql_errors() {
+    for sql in [
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN x = 1 END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN outer: LOOP EXIT; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1, y INT = 2; BEGIN x = y; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN p2(); END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN <<a>> IF TRUE THEN ECHO SELECT 1; END IF; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN <<o>> LOOP EXIT o; END LOOP wrong; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN IF TRUE THEN ECHO SELECT 1; END; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN LOOP EXIT; END; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN CASE WHEN TRUE THEN ECHO SELECT 1; END; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN FOR i IN 1 .. LOOP EXIT; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN FOR i IN .. 2 LOOP EXIT; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN FOR i IN 1 .. 2 EXIT; END LOOP; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN ECHO SELECT 1; EXCEPTION END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN ECHO SELECT 1; EXCEPTION WHEN THEN ROLLBACK; END",
+        "CREATE OR REPLACE PROCEDURE pp(a INT = 1) AS BEGIN END",
+        "CREATE OR REPLACE PROCEDURE pp() AUTHORIZE AS CURRENT_USER RETURNS INT AS BEGIN RETURN 1; END",
+        "CREATE PROCEDURE IF NOT EXISTS pp() AS BEGIN END",
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN END END",
+        "CREATE OR REPLACE FUNCTION ff() RETURNS AS BEGIN RETURN 1; END",
+        "DO ECHO SELECT 1",
+        "ECHO",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+}
+
+fn create_routine(sql: &str) -> sqlparser::ast::CreateRoutine {
+    match singlestore().verified_stmt(sql) {
+        Statement::Routine(sqlparser::ast::RoutineStatement::Create(routine)) => routine,
+        other => panic!("expected CREATE PROCEDURE or FUNCTION, got {other:?}"),
+    }
+}
+
+fn routine_block(sql: &str) -> sqlparser::ast::ProceduralBlock {
+    match create_routine(sql).body {
+        sqlparser::ast::RoutineBody::Block(block) => block,
+        other => panic!("expected a block, got {other:?}"),
+    }
+}
+
+#[test]
+fn create_procedure_header() {
+    use sqlparser::ast::{ProceduralStatement, RoutineKind};
+    let routine = create_routine(
+        "CREATE OR REPLACE PROCEDURE db.p(a INT, b VARCHAR(10) NOT NULL DEFAULT 'x') RETURNS INT NOT NULL AUTHORIZE AS CURRENT_USER AS BEGIN RETURN 1; END",
+    );
+    assert!(routine.or_replace);
+    assert!(!routine.temporary && !routine.external);
+    assert_eq!(routine.kind, RoutineKind::Procedure);
+    assert_eq!(routine.name.to_string(), "db.p");
+    assert_eq!(routine.params.len(), 2);
+    assert_eq!(routine.params[0].default, None);
+    assert_eq!(
+        routine.params[1].data_type.to_string(),
+        "VARCHAR(10) NOT NULL"
+    );
+    assert_eq!(
+        routine.params[1].default.as_ref().map(|d| d.to_string()),
+        Some("'x'".to_string())
+    );
+    assert_eq!(
+        routine.returns.map(|r| r.to_string()),
+        Some("INT NOT NULL".to_string())
+    );
+    assert_eq!(routine.authorize_as, Some(Ident::new("CURRENT_USER")));
+    assert_eq!(routine.definer, None);
+    match routine.body {
+        sqlparser::ast::RoutineBody::Block(block) => match &block.statements[..] {
+            [ProceduralStatement::Sql(statement)] => {
+                assert!(matches!(**statement, Statement::Return(_)))
+            }
+            other => panic!("expected RETURN, got {other:?}"),
+        },
+        other => panic!("expected a block, got {other:?}"),
+    }
+}
+
+#[test]
+fn procedural_assignments() {
+    use sqlparser::ast::{
+        ProceduralAssignmentOperator as Op, ProceduralStatement, ProceduralValue,
+    };
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE p() AS DECLARE x INT = 0; a ARRAY(INT) = CREATE_ARRAY(3); r RECORD(b INT) = ROW(1); m ARRAY(ARRAY(INT)) = CREATE_ARRAY(1); q QUERY(a INT); BEGIN x += 1; x := 2; a[x + 1] = a[x]; r.b = 1; m[0][1] %= 2; q = SELECT a FROM s; END",
+    );
+    let expected = [
+        ("x", Op::PlusEq),
+        ("x", Op::ColonEq),
+        ("a[x + 1]", Op::Eq),
+        ("r.b", Op::Eq),
+        ("m[0][1]", Op::ModEq),
+        ("q", Op::Eq),
+    ];
+    assert_eq!(block.statements.len(), expected.len());
+    for (statement, (target, operator)) in block.statements.iter().zip(expected) {
+        match statement {
+            ProceduralStatement::Assignment {
+                target: actual,
+                operator: actual_operator,
+                ..
+            } => {
+                assert_eq!(actual.to_string(), target);
+                assert_eq!(*actual_operator, operator);
+            }
+            other => panic!("expected an assignment, got {other:?}"),
+        }
+    }
+    assert!(matches!(
+        block.statements[5],
+        ProceduralStatement::Assignment {
+            value: ProceduralValue::Query(_),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn variables_named_like_keywords_are_assigned_not_parsed_as_statements() {
+    use sqlparser::ast::ProceduralStatement;
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE loop_count INT = 0; exit_code INT; echo_on INT; state INT; record INT; BEGIN loop_count += 1; exit_code = 0; echo_on = 1; state = 1; record = 2; END",
+    );
+    assert_eq!(block.declarations.len(), 5);
+    assert!(block
+        .statements
+        .iter()
+        .all(|statement| matches!(statement, ProceduralStatement::Assignment { .. })));
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE count INT = 0; status TEXT; value INT; key INT; end_date DATE; result INT; BEGIN count = count + 1; status = 'x'; value = 1; key = 2; result = count; END",
+    );
+    assert_eq!(block.statements.len(), 5);
+}
+
+#[test]
+fn procedural_if_and_case() {
+    use sqlparser::ast::{ProceduralStatement, ProceduralValue};
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE p(x INT) AS BEGIN IF x > 1 THEN ECHO SELECT 'big'; ELSIF x = 1 THEN ECHO SELECT 'one'; ELSEIF x = 0 THEN ECHO SELECT 'zero'; ELSE ECHO SELECT 'small'; END IF; END",
+    );
+    match &block.statements[..] {
+        [ProceduralStatement::If {
+            branches,
+            else_statements,
+        }] => {
+            let keywords: Vec<bool> = branches.iter().map(|b| b.elseif_keyword).collect();
+            assert_eq!(keywords, [false, false, true]);
+            assert_eq!(else_statements.as_ref().map(Vec::len), Some(1));
+        }
+        other => panic!("expected IF, got {other:?}"),
+    }
+
+    // A CASE statement ends with END CASE; a CASE expression inside it ends with END.
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; y INT; BEGIN CASE WHEN x = 1 THEN y = 2; WHEN x = 2 THEN y = 3; END CASE; CASE x WHEN 1 THEN y = 2; ELSE y = CASE x WHEN 2 THEN 3 ELSE 4 END; END CASE; END",
+    );
+    match &block.statements[..] {
+        [ProceduralStatement::Case {
+            operand: None,
+            branches: searched,
+            else_statements: None,
+        }, ProceduralStatement::Case {
+            operand: Some(_),
+            branches: simple,
+            else_statements: Some(else_statements),
+        }] => {
+            assert_eq!(searched.len(), 2);
+            assert_eq!(simple.len(), 1);
+            assert!(matches!(
+                else_statements[0],
+                ProceduralStatement::Assignment {
+                    value: ProceduralValue::Expr(Expr::Case { .. }),
+                    ..
+                }
+            ));
+        }
+        other => panic!("expected two CASE statements, got {other:?}"),
+    }
+}
+
+#[test]
+fn procedural_loops_and_labels() {
+    use sqlparser::ast::{ProceduralLoopKind, ProceduralStatement};
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN <<outer>> LOOP <<inner>> WHILE x < 5 LOOP x += 1; EXIT outer WHEN x > 3; CONTINUE inner WHEN x = 1; END LOOP inner; END LOOP; END",
+    );
+    let ProceduralStatement::Loop(outer) = &block.statements[0] else {
+        panic!("expected a loop, got {:?}", block.statements[0]);
+    };
+    assert_eq!(outer.label, Some(Ident::new("outer")));
+    assert!(!outer.end_label);
+    assert_eq!(outer.kind, ProceduralLoopKind::Unconditional);
+    let ProceduralStatement::Loop(inner) = &outer.statements[0] else {
+        panic!("expected a loop, got {:?}", outer.statements[0]);
+    };
+    assert!(inner.end_label);
+    assert!(matches!(inner.kind, ProceduralLoopKind::While(_)));
+    match &inner.statements[1..] {
+        [ProceduralStatement::Exit {
+            label: Some(exit_label),
+            when: Some(_),
+        }, ProceduralStatement::Continue {
+            label: Some(continue_label),
+            when: Some(_),
+        }] => {
+            assert_eq!(exit_label.value, "outer");
+            assert_eq!(continue_label.value, "inner");
+        }
+        other => panic!("expected EXIT and CONTINUE, got {other:?}"),
+    }
+    singlestore().verified_stmt(
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN <<blk>> DECLARE y INT = 1; BEGIN EXIT blk WHEN y = 1; y = 2; END blk; END",
+    );
+}
+
+#[test]
+fn procedural_for_ranges() {
+    use sqlparser::ast::{ProceduralLoopKind, ProceduralStatement};
+    let sql = "CREATE OR REPLACE PROCEDURE pp() AS DECLARE n INT = 3; a ARRAY(INT) = CREATE_ARRAY(4); x INT = 0; BEGIN FOR i IN 1..n LOOP x += i; END LOOP; FOR i IN 0..n-1 LOOP x += i; END LOOP; FOR i IN a[0] .. LENGTH(a) - 1 LOOP x += 1; END LOOP; FOR i IN (1 + 2)..n LOOP x += 1; END LOOP; FOR i IN 0 .. LENGTH(a) - 1 BY 2 LOOP x += 1; END LOOP; FOR i IN REVERSE 10 .. 1 LOOP x += 1; END LOOP; FOR e IN a LOOP x += e; END LOOP; END";
+    let canonical = "CREATE OR REPLACE PROCEDURE pp() AS DECLARE n INT = 3; a ARRAY(INT) = CREATE_ARRAY(4); x INT = 0; BEGIN FOR i IN 1 .. n LOOP x += i; END LOOP; FOR i IN 0 .. n - 1 LOOP x += i; END LOOP; FOR i IN a[0] .. LENGTH(a) - 1 LOOP x += 1; END LOOP; FOR i IN (1 + 2) .. n LOOP x += 1; END LOOP; FOR i IN 0 .. LENGTH(a) - 1 BY 2 LOOP x += 1; END LOOP; FOR i IN REVERSE 10 .. 1 LOOP x += 1; END LOOP; FOR e IN a LOOP x += e; END LOOP; END";
+    let statement = singlestore().one_statement_parses_to(sql, canonical);
+    let Statement::Routine(sqlparser::ast::RoutineStatement::Create(routine)) = statement else {
+        panic!("expected a routine");
+    };
+    let sqlparser::ast::RoutineBody::Block(block) = routine.body else {
+        panic!("expected a block");
+    };
+    let ranges: Vec<String> = block
+        .statements
+        .iter()
+        .map(|statement| match statement {
+            ProceduralStatement::Loop(l) => match &l.kind {
+                ProceduralLoopKind::ForRange {
+                    reverse,
+                    from,
+                    to,
+                    by,
+                    ..
+                } => format!(
+                    "{}{from}|{to}|{}",
+                    if *reverse { "reverse " } else { "" },
+                    by.as_ref().map(|by| by.to_string()).unwrap_or_default()
+                ),
+                ProceduralLoopKind::ForEach { source, .. } => format!("each {source}"),
+                other => panic!("expected FOR, got {other:?}"),
+            },
+            other => panic!("expected a loop, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        ranges,
+        [
+            "1|n|",
+            "0|n - 1|",
+            "a[0]|LENGTH(a) - 1|",
+            "(1 + 2)|n|",
+            "0|LENGTH(a) - 1|2",
+            "reverse 10|1|",
+            "each a",
+        ]
+    );
+}
+
+#[test]
+fn end_inside_strings_and_comments_does_not_close_a_block() {
+    singlestore().one_statement_parses_to(
+        r#"CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT; s TEXT = 'END; BEGIN'; BEGIN x = 1; -- comment; END
+ /* END */ # END
+ x = 2; END"#,
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT; s TEXT = 'END; BEGIN'; BEGIN x = 1; x = 2; END",
+    );
+}
+
+#[test]
+fn nested_blocks_and_exception_handlers() {
+    use sqlparser::ast::ProceduralStatement;
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN BEGIN INSERT INTO s VALUES (1, 1); EXCEPTION WHEN ER_DUP_ENTRY THEN BEGIN ROLLBACK; EXCEPTION WHEN OTHERS THEN RAISE; END; WHEN OTHERS THEN RAISE user_exception(CONCAT('x', 'y')); END; END",
+    );
+    let ProceduralStatement::Block(inner) = &block.statements[0] else {
+        panic!("expected a block, got {:?}", block.statements[0]);
+    };
+    assert_eq!(inner.exception_handlers.len(), 2);
+    assert_eq!(
+        inner.exception_handlers[0].conditions,
+        [Ident::new("ER_DUP_ENTRY")]
+    );
+    assert!(matches!(
+        inner.exception_handlers[0].statements[0],
+        ProceduralStatement::Block(_)
+    ));
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE pp() AS BEGIN INSERT INTO s VALUES (1, 1); EXCEPTION WHEN ER_DUP_ENTRY OR ER_BAD_NULL_ERROR THEN ROLLBACK; WHEN OTHERS THEN RAISE; END",
+    );
+    assert_eq!(block.exception_handlers[0].conditions.len(), 2);
+}
+
+#[test]
+fn routine_types() {
+    use sqlparser::ast::RoutineTypeKind;
+    let routine = create_routine(
+        "CREATE OR REPLACE FUNCTION ff3(a ARRAY(INT) NOT NULL) RETURNS RECORD(n INT, s INT) NULL AS BEGIN RETURN ROW(LENGTH(a), 0); END",
+    );
+    assert!(matches!(
+        routine.params[0].data_type.kind,
+        RoutineTypeKind::Array(_)
+    ));
+    assert_eq!(routine.params[0].data_type.nullable, Some(false));
+    let returns = routine.returns.expect("return type");
+    assert!(matches!(&returns.kind, RoutineTypeKind::Record(fields) if fields.len() == 2));
+    assert_eq!(returns.nullable, Some(true));
+    let block = routine_block(
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE a VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'x'; b DECIMAL(10,2) = 1.5; c JSON = '{}'; d DATETIME(6) = NOW(6); e ARRAY(ARRAY(INT)); f RECORD(a INT, b ARRAY(TEXT)); g QUERY(a INT NOT NULL); BEGIN a = 'y'; END",
+    );
+    let kinds: Vec<&str> = block
+        .declarations
+        .iter()
+        .map(|declaration| match declaration.data_type.kind {
+            RoutineTypeKind::Scalar(_) => "scalar",
+            RoutineTypeKind::Array(_) => "array",
+            RoutineTypeKind::Record(_) => "record",
+            RoutineTypeKind::Query(_) => "query",
+            RoutineTypeKind::Table(_) => "table",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["scalar", "scalar", "scalar", "scalar", "array", "record", "query"]
+    );
+}
+
+#[test]
+fn function_bodies() {
+    use sqlparser::ast::{RoutineBody, RoutineKind, RoutineTypeKind};
+    let routine = create_routine(
+        "CREATE OR REPLACE FUNCTION tv2(lo INT, hi INT DEFAULT 10) RETURNS TABLE AS RETURN SELECT a, b FROM s WHERE a BETWEEN lo AND hi ORDER BY a",
+    );
+    assert_eq!(routine.kind, RoutineKind::Function);
+    assert!(matches!(
+        routine.returns.map(|r| r.kind),
+        Some(RoutineTypeKind::Table(None))
+    ));
+    assert!(matches!(routine.body, RoutineBody::Return(_)));
+
+    let routine = create_routine(
+        "CREATE OR REPLACE EXTERNAL FUNCTION ef2(a INT, b TEXT) RETURNS TEXT AS REMOTE SERVICE 'http://localhost:1/x' FORMAT ROWDAT_1",
+    );
+    assert!(routine.external);
+    match routine.body {
+        RoutineBody::RemoteService { url, format } => {
+            assert_eq!(url.to_string(), "'http://localhost:1/x'");
+            assert_eq!(format, Ident::new("ROWDAT_1"));
+        }
+        other => panic!("expected a remote service, got {other:?}"),
+    }
+}
+
+#[test]
+fn aggregates_anonymous_blocks_and_echo() {
+    use sqlparser::ast::{EchoStatement, RoutineStatement};
+    let routine_statement = |sql: &str| match singlestore().verified_stmt(sql) {
+        Statement::Routine(statement) => statement,
+        other => panic!("expected procedural SQL, got {other:?}"),
+    };
+    match routine_statement(
+        "CREATE OR REPLACE AGGREGATE ag2(INT, TEXT) RETURNS INT WITH STATE RECORD(a INT) INITIALIZE WITH f1 ITERATE WITH f1 MERGE WITH f1 TERMINATE WITH f1 SERIALIZE WITH f1 DESERIALIZE WITH f1",
+    ) {
+        RoutineStatement::CreateAggregate(aggregate) => {
+            assert_eq!(aggregate.arg_types.len(), 2);
+            assert!(aggregate.terminate.is_some());
+            assert!(aggregate.serialization.is_some());
+        }
+        other => panic!("expected CREATE AGGREGATE, got {other:?}"),
+    }
+    routine_statement(
+        "CREATE OR REPLACE AGGREGATE ag(INT) RETURNS INT WITH STATE INT INITIALIZE WITH f1 ITERATE WITH f1 MERGE WITH f1",
+    );
+    assert!(matches!(
+        routine_statement("DROP AGGREGATE IF EXISTS agg1"),
+        RoutineStatement::DropAggregate {
+            if_exists: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        routine_statement("DO DECLARE x INT = 1; BEGIN x = 2; END"),
+        RoutineStatement::Do(_)
+    ));
+    assert!(matches!(
+        routine_statement("ECHO SELECT 1 AS a"),
+        RoutineStatement::Echo(EchoStatement::Query(_))
+    ));
+    assert!(matches!(
+        routine_statement("ECHO p2"),
+        RoutineStatement::Echo(EchoStatement::Procedure { args: None, .. })
+    ));
+    match routine_statement("ECHO db.p2(1, 'a')") {
+        RoutineStatement::Echo(EchoStatement::Procedure { name, args }) => {
+            assert_eq!(name.to_string(), "db.p2");
+            assert_eq!(args.map(|args| args.len()), Some(2));
+        }
+        other => panic!("expected ECHO, got {other:?}"),
+    }
+}
+
+#[test]
+fn procedural_sql_next_to_other_statements() {
+    let sql =
+        "CREATE OR REPLACE PROCEDURE p() AS BEGIN ECHO SELECT 1; END; CALL p(); DROP PROCEDURE p";
+    let statements = singlestore().statements_parse_to(sql, sql);
+    assert_eq!(statements.len(), 3);
+    assert!(matches!(statements[0], Statement::Routine(_)));
+    assert!(matches!(statements[1], Statement::Call(_)));
+
+    // Forms shared with other dialects keep the shared statement.
+    assert!(matches!(
+        singlestore()
+            .verified_stmt("CREATE PROCEDURE p () LANGUAGE sql BEGIN ATOMIC SELECT 1; END"),
+        Statement::CreateProcedure { .. }
+    ));
+    // The words procedural SQL needs stay usable as names.
+    singlestore().verified_stmt(
+        "SELECT REVERSE('abc'), state, record FROM (SELECT 1 AS state, 2 AS record) AS x",
+    );
+}
+
+#[test]
+fn procedural_sql_not_enabled_in_mysql() {
+    for sql in [
+        "CREATE OR REPLACE PROCEDURE p() AS BEGIN ECHO SELECT 1; END",
+        "CREATE PROCEDURE p() AS DECLARE x INT = 1; BEGIN x += 1; END",
+        "DO BEGIN ECHO SELECT 1; END",
+        "ECHO SELECT 1",
+        "DROP AGGREGATE agg1",
+    ] {
+        TestedDialects::new(vec![Box::new(MySqlDialect {})])
+            .parse_sql_statements(sql)
+            .unwrap_err();
+    }
+}
+
+#[test]
+fn truncated_procedures_never_panic() {
+    let sql = "CREATE OR REPLACE PROCEDURE p(a INT, b ARRAY(RECORD(x INT)) NULL) RETURNS QUERY(a INT) AUTHORIZE AS CURRENT_USER AS DECLARE x INT = 0; m ARRAY(ARRAY(INT)) = CREATE_ARRAY(1); q QUERY(a INT) = SELECT a FROM s; BEGIN <<o>> FOR i IN 1..a LOOP IF x > 1 THEN x += i; ELSIF x = 1 THEN EXIT o WHEN TRUE; ELSE CASE x WHEN 0 THEN m[0][i] = 1; END CASE; END IF; END LOOP o; RETURN q; EXCEPTION WHEN ER_DUP_ENTRY OR OTHERS THEN RAISE; END";
+    singlestore().verified_stmt(
+        "CREATE OR REPLACE PROCEDURE p(a INT, b ARRAY(RECORD(x INT)) NULL) RETURNS QUERY(a INT) AUTHORIZE AS CURRENT_USER AS DECLARE x INT = 0; m ARRAY(ARRAY(INT)) = CREATE_ARRAY(1); q QUERY(a INT) = SELECT a FROM s; BEGIN <<o>> FOR i IN 1 .. a LOOP IF x > 1 THEN x += i; ELSIF x = 1 THEN EXIT o WHEN true; ELSE CASE x WHEN 0 THEN m[0][i] = 1; END CASE; END IF; END LOOP o; RETURN q; EXCEPTION WHEN ER_DUP_ENTRY OR OTHERS THEN RAISE; END",
+    );
+    let chars: Vec<char> = sql.chars().collect();
+    for end in 0..=chars.len() {
+        let prefix: String = chars[..end].iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &prefix);
+    }
+    for skip in 0..chars.len() {
+        let mut shorter = chars.clone();
+        shorter.remove(skip);
+        let shorter: String = shorter.into_iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
+    }
+}

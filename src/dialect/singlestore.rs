@@ -118,6 +118,9 @@ impl Dialect for SingleStoreDialect {
     }
 
     fn parse_statement(&self, parser: &mut Parser) -> Option<Result<Statement, ParserError>> {
+        if let Some(statement) = parse_routine_statement(parser) {
+            return Some(statement);
+        }
         if let Some(statement) = parse_pipeline_or_load_data(parser) {
             return Some(statement);
         }
@@ -271,6 +274,10 @@ impl Dialect for SingleStoreDialect {
     }
 
     fn supports_persisted_computed_columns(&self) -> bool {
+        true
+    }
+
+    fn supports_procedural_sql_blocks(&self) -> bool {
         true
     }
 
@@ -1023,5 +1030,703 @@ fn parse_load_data(
         on_duplicate,
         max_errors,
         errors_handle,
+    })
+}
+
+use crate::ast::{
+    AccessExpr, AggregateSerialization, ConditionalBranch, CreateRoutine, CreateRoutineAggregate,
+    DeclarationDefault, EchoStatement, ExceptionHandler, Ident, ObjectName,
+    ProceduralAssignmentOperator, ProceduralBlock, ProceduralLoop, ProceduralLoopKind,
+    ProceduralStatement, ProceduralValue, RoutineBody, RoutineField, RoutineKind, RoutineParam,
+    RoutineStatement, RoutineType, RoutineTypeKind, Subscript, Value, VariableDeclaration,
+    VariableDefault,
+};
+use crate::tokenizer::TokenWithSpan;
+#[cfg(not(feature = "std"))]
+use alloc::{boxed::Box, vec};
+
+/// Recognises the procedural SQL statements without consuming anything, then parses them.
+fn parse_routine_statement(parser: &mut Parser) -> Option<Result<Statement, ParserError>> {
+    let statement = match keyword_at(parser, 0) {
+        Keyword::CREATE => {
+            let mut i = 1;
+            if keyword_at(parser, i) == Keyword::OR && keyword_at(parser, i + 1) == Keyword::REPLACE
+            {
+                i += 2;
+            }
+            while matches!(
+                keyword_at(parser, i),
+                Keyword::TEMPORARY | Keyword::EXTERNAL
+            ) {
+                i += 1;
+            }
+            match keyword_at(parser, i) {
+                Keyword::PROCEDURE | Keyword::FUNCTION if has_routine_body(parser, i + 1) => {
+                    parse_create_routine(parser).map(RoutineStatement::Create)
+                }
+                Keyword::AGGREGATE => {
+                    parse_create_aggregate(parser).map(RoutineStatement::CreateAggregate)
+                }
+                _ => return None,
+            }
+        }
+        Keyword::DROP if keyword_at(parser, 1) == Keyword::AGGREGATE => {
+            parser.advance_token();
+            parser.advance_token();
+            let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+            parser
+                .parse_object_name(false)
+                .map(|name| RoutineStatement::DropAggregate { name, if_exists })
+        }
+        Keyword::DO if matches!(keyword_at(parser, 1), Keyword::DECLARE | Keyword::BEGIN) => {
+            parser.advance_token();
+            parse_block(parser, None).map(RoutineStatement::Do)
+        }
+        Keyword::ECHO => parse_echo(parser).map(RoutineStatement::Echo),
+        _ => return None,
+    };
+    Some(statement.map(Statement::Routine))
+}
+
+/// Looks ahead from the routine name for `(<params>) ... AS {DECLARE | BEGIN | RETURN | REMOTE}`,
+/// which tells a procedural SQL definition from the forms other dialects share.
+fn has_routine_body(parser: &Parser, name_at: usize) -> bool {
+    let mut n = name_at;
+    let mut depth = 0usize;
+    let mut seen_params = false;
+    loop {
+        let token = &parser.peek_nth_token_ref(n).token;
+        match token {
+            Token::EOF | Token::SemiColon => return false,
+            Token::LParen => depth += 1,
+            Token::RParen => {
+                depth = depth.saturating_sub(1);
+                seen_params = true;
+            }
+            Token::Word(w) if depth == 0 && seen_params => match w.keyword {
+                Keyword::AS => {
+                    return matches!(
+                        keyword_at(parser, n + 1),
+                        Keyword::DECLARE | Keyword::BEGIN | Keyword::RETURN | Keyword::REMOTE
+                    )
+                }
+                // `AUTHORIZE AS <who>` precedes the `AS` of the body.
+                Keyword::AUTHORIZE => n += 2,
+                Keyword::LANGUAGE | Keyword::BEGIN => return false,
+                _ => {}
+            },
+            _ => {}
+        }
+        n += 1;
+    }
+}
+
+fn parse_create_routine(parser: &mut Parser) -> Result<CreateRoutine, ParserError> {
+    parser.expect_keyword_is(Keyword::CREATE)?;
+    let or_replace = parser.parse_keywords(&[Keyword::OR, Keyword::REPLACE]);
+    let mut temporary = false;
+    let mut external = false;
+    loop {
+        if !temporary && parser.parse_keyword(Keyword::TEMPORARY) {
+            temporary = true;
+        } else if !external && parser.parse_keyword(Keyword::EXTERNAL) {
+            external = true;
+        } else {
+            break;
+        }
+    }
+    let kind = if parser.parse_keyword(Keyword::PROCEDURE) {
+        RoutineKind::Procedure
+    } else {
+        parser.expect_keyword_is(Keyword::FUNCTION)?;
+        RoutineKind::Function
+    };
+    let name = parser.parse_object_name(false)?;
+    parser.expect_token(&Token::LParen)?;
+    let params = parser.parse_comma_separated0(parse_routine_param, Token::RParen)?;
+    parser.expect_token(&Token::RParen)?;
+    let returns = if parser.parse_keyword(Keyword::RETURNS) {
+        Some(parse_routine_type(parser)?)
+    } else {
+        None
+    };
+    let authorize_as = if parser.parse_keywords(&[Keyword::AUTHORIZE, Keyword::AS]) {
+        Some(parser.parse_identifier()?)
+    } else {
+        None
+    };
+    let definer = if parser.parse_keyword(Keyword::DEFINER) {
+        parser.expect_token(&Token::Eq)?;
+        Some(parser.parse_grantee_name()?)
+    } else {
+        None
+    };
+    parser.expect_keyword_is(Keyword::AS)?;
+    let body = if parser.parse_keyword(Keyword::RETURN) {
+        RoutineBody::Return(parser.parse_query()?)
+    } else if parser.parse_keywords(&[Keyword::REMOTE, Keyword::SERVICE]) {
+        let url = parser.parse_value()?;
+        if !matches!(url.value, Value::SingleQuotedString(_)) {
+            return parser.expected_ref(
+                "a string literal after REMOTE SERVICE",
+                parser.peek_token_ref(),
+            );
+        }
+        parser.expect_keyword_is(Keyword::FORMAT)?;
+        RoutineBody::RemoteService {
+            url,
+            format: parser.parse_identifier()?,
+        }
+    } else {
+        RoutineBody::Block(parse_block(parser, None)?)
+    };
+    Ok(CreateRoutine {
+        or_replace,
+        temporary,
+        external,
+        kind,
+        name,
+        params,
+        returns,
+        authorize_as,
+        definer,
+        body,
+    })
+}
+
+fn parse_routine_param(parser: &mut Parser) -> Result<RoutineParam, ParserError> {
+    let name = parser.parse_identifier()?;
+    let data_type = parse_routine_type(parser)?;
+    let default = if parser.parse_keyword(Keyword::DEFAULT) {
+        Some(parser.parse_expr()?)
+    } else {
+        None
+    };
+    Ok(RoutineParam {
+        name,
+        data_type,
+        default,
+    })
+}
+
+fn parse_routine_fields(parser: &mut Parser) -> Result<Vec<RoutineField>, ParserError> {
+    parser.expect_token(&Token::LParen)?;
+    let fields = parser.parse_comma_separated(|parser| {
+        Ok(RoutineField {
+            name: parser.parse_identifier()?,
+            data_type: parse_routine_type(parser)?,
+        })
+    })?;
+    parser.expect_token(&Token::RParen)?;
+    Ok(fields)
+}
+
+fn parse_routine_type(parser: &mut Parser) -> Result<RoutineType, ParserError> {
+    let followed_by_paren = parser.peek_nth_token_ref(1).token == Token::LParen;
+    let kind = match keyword_at(parser, 0) {
+        Keyword::ARRAY if followed_by_paren => {
+            parser.advance_token();
+            parser.expect_token(&Token::LParen)?;
+            let element = parse_routine_type(parser)?;
+            parser.expect_token(&Token::RParen)?;
+            RoutineTypeKind::Array(Box::new(element))
+        }
+        Keyword::RECORD if followed_by_paren => {
+            parser.advance_token();
+            RoutineTypeKind::Record(parse_routine_fields(parser)?)
+        }
+        Keyword::QUERY if followed_by_paren => {
+            parser.advance_token();
+            RoutineTypeKind::Query(parse_routine_fields(parser)?)
+        }
+        Keyword::TABLE => {
+            parser.advance_token();
+            RoutineTypeKind::Table(if followed_by_paren {
+                Some(parse_routine_fields(parser)?)
+            } else {
+                None
+            })
+        }
+        _ => {
+            return Ok(RoutineType {
+                kind: RoutineTypeKind::Scalar(parser.parse_data_type_with_attributes()?),
+                nullable: None,
+            })
+        }
+    };
+    let nullable = if parser.parse_keywords(&[Keyword::NOT, Keyword::NULL]) {
+        Some(false)
+    } else if parser.parse_keyword(Keyword::NULL) {
+        Some(true)
+    } else {
+        None
+    };
+    Ok(RoutineType { kind, nullable })
+}
+
+fn parse_procedural_value(parser: &mut Parser) -> Result<ProceduralValue, ParserError> {
+    if matches!(keyword_at(parser, 0), Keyword::SELECT | Keyword::WITH) {
+        Ok(ProceduralValue::Query(parser.parse_query()?))
+    } else {
+        Ok(ProceduralValue::Expr(parser.parse_expr()?))
+    }
+}
+
+/// Parses the label repeated after `END` or `END LOOP`, which must name the block it closes.
+fn parse_end_label(parser: &mut Parser, label: &Option<Ident>) -> Result<bool, ParserError> {
+    match (label, &parser.peek_token_ref().token) {
+        (Some(label), Token::Word(w)) if w.value == label.value => {
+            parser.advance_token();
+            Ok(true)
+        }
+        (_, Token::Word(_)) => {
+            parser.expected_ref("the label of this block", parser.peek_token_ref())
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Parses `[DECLARE ...] BEGIN ... [EXCEPTION ...] END [<label>]`.
+fn parse_block(parser: &mut Parser, label: Option<Ident>) -> Result<ProceduralBlock, ParserError> {
+    let mut declarations = Vec::new();
+    if parser.parse_keyword(Keyword::DECLARE) {
+        while !parser.peek_keyword(Keyword::BEGIN) {
+            if parser.parse_keyword(Keyword::DECLARE) {
+                continue;
+            }
+            let name = parser.parse_identifier()?;
+            let data_type = parse_routine_type(parser)?;
+            let keyword = if parser.consume_token(&Token::Eq) {
+                Some(DeclarationDefault::Eq)
+            } else if parser.consume_token(&Token::Assignment) {
+                Some(DeclarationDefault::ColonEq)
+            } else if parser.parse_keyword(Keyword::DEFAULT) {
+                Some(DeclarationDefault::Default)
+            } else {
+                None
+            };
+            let default = match keyword {
+                Some(keyword) => Some(VariableDefault {
+                    keyword,
+                    value: parse_procedural_value(parser)?,
+                }),
+                None => None,
+            };
+            parser.expect_token(&Token::SemiColon)?;
+            declarations.push(VariableDeclaration {
+                name,
+                data_type,
+                default,
+            });
+        }
+    }
+    parser.expect_keyword_is(Keyword::BEGIN)?;
+    let statements = parse_statements(parser, &[Keyword::EXCEPTION, Keyword::END])?;
+    let mut exception_handlers = Vec::new();
+    if parser.parse_keyword(Keyword::EXCEPTION) {
+        while parser.parse_keyword(Keyword::WHEN) {
+            let mut conditions = vec![parser.parse_identifier()?];
+            while parser.parse_keyword(Keyword::OR) {
+                conditions.push(parser.parse_identifier()?);
+            }
+            parser.expect_keyword_is(Keyword::THEN)?;
+            exception_handlers.push(ExceptionHandler {
+                conditions,
+                statements: parse_statements(parser, &[Keyword::WHEN, Keyword::END])?,
+            });
+        }
+        if exception_handlers.is_empty() {
+            return parser.expected_ref("WHEN after EXCEPTION", parser.peek_token_ref());
+        }
+    }
+    parser.expect_keyword_is(Keyword::END)?;
+    let end_label = parse_end_label(parser, &label)?;
+    Ok(ProceduralBlock {
+        label,
+        end_label,
+        declarations,
+        statements,
+        exception_handlers,
+    })
+}
+
+/// Parses `<statement>;` repeatedly, up to one of the keywords that end the list.
+fn parse_statements(
+    parser: &mut Parser,
+    terminators: &[Keyword],
+) -> Result<Vec<ProceduralStatement>, ParserError> {
+    let mut statements = Vec::new();
+    while parser.peek_one_of_keywords(terminators).is_none() {
+        statements.push(parse_procedural_statement(parser)?);
+        parser.expect_token(&Token::SemiColon)?;
+    }
+    Ok(statements)
+}
+
+fn parse_procedural_statement(parser: &mut Parser) -> Result<ProceduralStatement, ParserError> {
+    if let Some((target, operator)) = maybe_parse_assignment_target(parser)? {
+        return Ok(ProceduralStatement::Assignment {
+            target,
+            operator,
+            value: parse_procedural_value(parser)?,
+        });
+    }
+    if parser.consume_token(&Token::ShiftLeft) {
+        let label = Some(parser.parse_identifier()?);
+        parser.expect_token(&Token::ShiftRight)?;
+        return match keyword_at(parser, 0) {
+            Keyword::DECLARE | Keyword::BEGIN => {
+                Ok(ProceduralStatement::Block(parse_block(parser, label)?))
+            }
+            Keyword::LOOP | Keyword::WHILE | Keyword::FOR => parse_loop(parser, label),
+            _ => parser.expected_ref(
+                "LOOP, WHILE, FOR, DECLARE or BEGIN after a label",
+                parser.peek_token_ref(),
+            ),
+        };
+    }
+    match keyword_at(parser, 0) {
+        Keyword::DECLARE | Keyword::BEGIN => {
+            Ok(ProceduralStatement::Block(parse_block(parser, None)?))
+        }
+        Keyword::IF => parse_if(parser),
+        Keyword::CASE => parse_case(parser),
+        Keyword::LOOP | Keyword::WHILE | Keyword::FOR => parse_loop(parser, None),
+        keyword @ (Keyword::EXIT | Keyword::CONTINUE) => {
+            parser.advance_token();
+            let label = match &parser.peek_token_ref().token {
+                Token::Word(w) if w.keyword != Keyword::WHEN => Some(parser.parse_identifier()?),
+                _ => None,
+            };
+            let when = if parser.parse_keyword(Keyword::WHEN) {
+                Some(parser.parse_expr()?)
+            } else {
+                None
+            };
+            Ok(if keyword == Keyword::EXIT {
+                ProceduralStatement::Exit { label, when }
+            } else {
+                ProceduralStatement::Continue { label, when }
+            })
+        }
+        Keyword::ECHO => Ok(ProceduralStatement::Echo(parse_echo(parser)?)),
+        _ => Ok(ProceduralStatement::Sql(Box::new(
+            parser.parse_statement()?,
+        ))),
+    }
+}
+
+/// Parses `<variable>[.<field>][[<index>]]... <assignment operator>` if the next
+/// tokens are the start of an assignment.
+fn maybe_parse_assignment_target(
+    parser: &mut Parser,
+) -> Result<Option<(Expr, ProceduralAssignmentOperator)>, ParserError> {
+    if !matches!(parser.peek_token_ref().token, Token::Word(_)) {
+        return Ok(None);
+    }
+    let next_is_eq = parser.peek_nth_token_ref(2).token == Token::Eq;
+    match &parser.peek_nth_token_ref(1).token {
+        Token::Eq | Token::Assignment | Token::Period | Token::LBracket => {}
+        Token::Plus | Token::Minus | Token::Mul | Token::Div | Token::Mod if next_is_eq => {}
+        _ => return Ok(None),
+    }
+    parser.maybe_parse(|parser| {
+        let mut path = vec![parser.parse_identifier()?];
+        let mut access_chain = Vec::new();
+        loop {
+            if parser.consume_token(&Token::LBracket) {
+                let index = parser.parse_expr()?;
+                parser.expect_token(&Token::RBracket)?;
+                access_chain.push(AccessExpr::Subscript(Subscript::Index { index }));
+            } else if parser.consume_token(&Token::Period) {
+                let field = parser.parse_identifier()?;
+                if access_chain.is_empty() {
+                    path.push(field);
+                } else {
+                    access_chain.push(AccessExpr::Dot(Expr::Identifier(field)));
+                }
+            } else {
+                break;
+            }
+        }
+        let root = match path.len() {
+            1 => Expr::Identifier(path.remove(0)),
+            _ => Expr::CompoundIdentifier(path),
+        };
+        let target = if access_chain.is_empty() {
+            root
+        } else {
+            Expr::CompoundFieldAccess {
+                root: Box::new(root),
+                access_chain,
+            }
+        };
+        let token = parser.next_token();
+        let operator = match token.token {
+            Token::Eq => return Ok((target, ProceduralAssignmentOperator::Eq)),
+            Token::Assignment => return Ok((target, ProceduralAssignmentOperator::ColonEq)),
+            Token::Plus => ProceduralAssignmentOperator::PlusEq,
+            Token::Minus => ProceduralAssignmentOperator::MinusEq,
+            Token::Mul => ProceduralAssignmentOperator::MulEq,
+            Token::Div => ProceduralAssignmentOperator::DivEq,
+            Token::Mod => ProceduralAssignmentOperator::ModEq,
+            _ => return parser.expected("an assignment operator", token),
+        };
+        parser.expect_token(&Token::Eq)?;
+        Ok((target, operator))
+    })
+}
+
+fn parse_if(parser: &mut Parser) -> Result<ProceduralStatement, ParserError> {
+    const ENDS: [Keyword; 4] = [Keyword::ELSIF, Keyword::ELSEIF, Keyword::ELSE, Keyword::END];
+    parser.expect_keyword_is(Keyword::IF)?;
+    let mut branches = Vec::new();
+    let mut elseif_keyword = false;
+    loop {
+        let condition = parser.parse_expr()?;
+        parser.expect_keyword_is(Keyword::THEN)?;
+        branches.push(ConditionalBranch {
+            condition,
+            statements: parse_statements(parser, &ENDS)?,
+            elseif_keyword,
+        });
+        if parser.parse_keyword(Keyword::ELSEIF) {
+            elseif_keyword = true;
+        } else if parser.parse_keyword(Keyword::ELSIF) {
+            elseif_keyword = false;
+        } else {
+            break;
+        }
+    }
+    let else_statements = if parser.parse_keyword(Keyword::ELSE) {
+        Some(parse_statements(parser, &[Keyword::END])?)
+    } else {
+        None
+    };
+    parser.expect_keywords(&[Keyword::END, Keyword::IF])?;
+    Ok(ProceduralStatement::If {
+        branches,
+        else_statements,
+    })
+}
+
+fn parse_case(parser: &mut Parser) -> Result<ProceduralStatement, ParserError> {
+    parser.expect_keyword_is(Keyword::CASE)?;
+    let operand = if parser.peek_keyword(Keyword::WHEN) {
+        None
+    } else {
+        Some(parser.parse_expr()?)
+    };
+    let mut branches = Vec::new();
+    while parser.parse_keyword(Keyword::WHEN) {
+        let condition = parser.parse_expr()?;
+        parser.expect_keyword_is(Keyword::THEN)?;
+        branches.push(ConditionalBranch {
+            condition,
+            statements: parse_statements(parser, &[Keyword::WHEN, Keyword::ELSE, Keyword::END])?,
+            elseif_keyword: false,
+        });
+    }
+    if branches.is_empty() {
+        return parser.expected_ref("WHEN", parser.peek_token_ref());
+    }
+    let else_statements = if parser.parse_keyword(Keyword::ELSE) {
+        Some(parse_statements(parser, &[Keyword::END])?)
+    } else {
+        None
+    };
+    parser.expect_keywords(&[Keyword::END, Keyword::CASE])?;
+    Ok(ProceduralStatement::Case {
+        operand,
+        branches,
+        else_statements,
+    })
+}
+
+fn parse_loop(
+    parser: &mut Parser,
+    label: Option<Ident>,
+) -> Result<ProceduralStatement, ParserError> {
+    let kind = if parser.parse_keyword(Keyword::WHILE) {
+        ProceduralLoopKind::While(parser.parse_expr()?)
+    } else if parser.parse_keyword(Keyword::FOR) {
+        let variable = parser.parse_identifier()?;
+        parser.expect_keyword_is(Keyword::IN)?;
+        let reverse = parser.parse_keyword(Keyword::REVERSE);
+        parse_for_source(parser, variable, reverse)?
+    } else {
+        ProceduralLoopKind::Unconditional
+    };
+    parser.expect_keyword_is(Keyword::LOOP)?;
+    let statements = parse_statements(parser, &[Keyword::END])?;
+    parser.expect_keywords(&[Keyword::END, Keyword::LOOP])?;
+    let end_label = parse_end_label(parser, &label)?;
+    Ok(ProceduralStatement::Loop(ProceduralLoop {
+        label,
+        end_label,
+        kind,
+        statements,
+    }))
+}
+
+/// Parses what follows `FOR <variable> IN [REVERSE]`, up to `LOOP`.
+///
+/// The bounds of a range are parsed from their own token slices, because the
+/// tokenizer reads `1..10` as the numbers `1.` and `.10`.
+fn parse_for_source(
+    parser: &mut Parser,
+    variable: Ident,
+    reverse: bool,
+) -> Result<ProceduralLoopKind, ParserError> {
+    let mut tokens = Vec::new();
+    let mut depth = 0usize;
+    loop {
+        let token = parser.peek_nth_token_ref(tokens.len());
+        match &token.token {
+            Token::EOF => return parser.expected_ref("LOOP", token),
+            Token::LParen | Token::LBracket => depth += 1,
+            Token::RParen | Token::RBracket => depth = depth.saturating_sub(1),
+            Token::Word(w) if depth == 0 && w.keyword == Keyword::LOOP => break,
+            _ => {}
+        }
+        tokens.push(token.clone());
+    }
+    let Some((from, to)) = split_range(&tokens) else {
+        return Ok(ProceduralLoopKind::ForEach {
+            variable,
+            source: parser.parse_expr()?,
+        });
+    };
+    let mut from_parser = Parser::new(&SINGLESTORE).with_tokens_with_locations(from);
+    let from = from_parser.parse_expr()?;
+    expect_end_of_tokens(&from_parser, "..")?;
+    let mut to_parser = Parser::new(&SINGLESTORE).with_tokens_with_locations(to);
+    let to = to_parser.parse_expr()?;
+    let by = if to_parser.parse_keyword(Keyword::BY) {
+        Some(to_parser.parse_expr()?)
+    } else {
+        None
+    };
+    expect_end_of_tokens(&to_parser, "LOOP")?;
+    for _ in 0..tokens.len() {
+        parser.advance_token();
+    }
+    Ok(ProceduralLoopKind::ForRange {
+        variable,
+        reverse,
+        from,
+        to,
+        by,
+    })
+}
+
+const SINGLESTORE: SingleStoreDialect = SingleStoreDialect {};
+
+fn expect_end_of_tokens(parser: &Parser, expected: &str) -> Result<(), ParserError> {
+    match &parser.peek_token_ref().token {
+        Token::EOF => Ok(()),
+        _ => parser.expected_ref(expected, parser.peek_token_ref()),
+    }
+}
+
+/// Splits the tokens of `<from> .. <to>` at the first `..` outside brackets.
+fn split_range(tokens: &[TokenWithSpan]) -> Option<(Vec<TokenWithSpan>, Vec<TokenWithSpan>)> {
+    let number = |token: &TokenWithSpan, text: &str| {
+        TokenWithSpan::new(Token::Number(text.into(), false), token.span)
+    };
+    let mut depth = 0usize;
+    for (i, pair) in tokens.windows(2).enumerate() {
+        match &pair[0].token {
+            Token::LParen | Token::LBracket => depth += 1,
+            Token::RParen | Token::RBracket => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth != 0 {
+            continue;
+        }
+        let mut from = tokens[..i].to_vec();
+        let mut to = tokens[i + 2..].to_vec();
+        match (&pair[0].token, &pair[1].token) {
+            (Token::Period, Token::Period) => {}
+            (Token::Number(a, _), Token::Number(b, _))
+                if a.ends_with('.') && b.starts_with('.') =>
+            {
+                from.push(number(&pair[0], &a[..a.len() - 1]));
+                to.insert(0, number(&pair[1], &b[1..]));
+            }
+            (Token::Number(a, _), Token::Period) if a.ends_with('.') => {
+                from.push(number(&pair[0], &a[..a.len() - 1]));
+            }
+            (Token::Period, Token::Number(b, _)) if b.starts_with('.') => {
+                to.insert(0, number(&pair[1], &b[1..]));
+            }
+            _ => continue,
+        }
+        return Some((from, to));
+    }
+    None
+}
+
+fn parse_echo(parser: &mut Parser) -> Result<EchoStatement, ParserError> {
+    parser.expect_keyword_is(Keyword::ECHO)?;
+    if matches!(keyword_at(parser, 0), Keyword::SELECT | Keyword::WITH)
+        || parser.peek_token_ref().token == Token::LParen
+    {
+        return Ok(EchoStatement::Query(parser.parse_query()?));
+    }
+    let name = parser.parse_object_name(false)?;
+    let args = if parser.consume_token(&Token::LParen) {
+        let args = parser.parse_comma_separated0(Parser::parse_expr, Token::RParen)?;
+        parser.expect_token(&Token::RParen)?;
+        Some(args)
+    } else {
+        None
+    };
+    Ok(EchoStatement::Procedure { name, args })
+}
+
+fn parse_create_aggregate(parser: &mut Parser) -> Result<CreateRoutineAggregate, ParserError> {
+    fn function_after(parser: &mut Parser, keyword: Keyword) -> Result<ObjectName, ParserError> {
+        parser.expect_keywords(&[keyword, Keyword::WITH])?;
+        parser.parse_object_name(false)
+    }
+    parser.expect_keyword_is(Keyword::CREATE)?;
+    let or_replace = parser.parse_keywords(&[Keyword::OR, Keyword::REPLACE]);
+    parser.expect_keyword_is(Keyword::AGGREGATE)?;
+    let name = parser.parse_object_name(false)?;
+    parser.expect_token(&Token::LParen)?;
+    let arg_types = parser.parse_comma_separated0(parse_routine_type, Token::RParen)?;
+    parser.expect_token(&Token::RParen)?;
+    parser.expect_keyword_is(Keyword::RETURNS)?;
+    let returns = parse_routine_type(parser)?;
+    parser.expect_keywords(&[Keyword::WITH, Keyword::STATE])?;
+    let state = parse_routine_type(parser)?;
+    let initialize = function_after(parser, Keyword::INITIALIZE)?;
+    let iterate = function_after(parser, Keyword::ITERATE)?;
+    let merge = function_after(parser, Keyword::MERGE)?;
+    let terminate = if parser.peek_keyword(Keyword::TERMINATE) {
+        Some(function_after(parser, Keyword::TERMINATE)?)
+    } else {
+        None
+    };
+    let serialization = if parser.peek_keyword(Keyword::SERIALIZE) {
+        Some(AggregateSerialization {
+            serialize: function_after(parser, Keyword::SERIALIZE)?,
+            deserialize: function_after(parser, Keyword::DESERIALIZE)?,
+        })
+    } else {
+        None
+    };
+    Ok(CreateRoutineAggregate {
+        or_replace,
+        name,
+        arg_types,
+        returns,
+        state,
+        initialize,
+        iterate,
+        merge,
+        terminate,
+        serialization,
     })
 }
