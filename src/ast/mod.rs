@@ -151,6 +151,13 @@ mod dml;
 pub mod helpers;
 pub mod singlestore;
 pub mod table_constraints;
+pub use routine::{
+    AggregateSerialization, ConditionalBranch, CreateRoutine, CreateRoutineAggregate,
+    DeclarationDefault, EchoStatement, ExceptionHandler, ProceduralAssignmentOperator,
+    ProceduralBlock, ProceduralLoop, ProceduralLoopKind, ProceduralStatement, ProceduralValue,
+    RoutineBody, RoutineField, RoutineKind, RoutineParam, RoutineStatement, RoutineType,
+    RoutineTypeKind, VariableDeclaration, VariableDefault,
+};
 pub use singlestore::{
     AlterPipelineOperation, CreatePipeline, LoadDataColumn, LoadDataCompression,
     LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields, LoadDataFormat, LoadDataLines,
@@ -166,6 +173,7 @@ pub use table_constraints::{
 };
 mod operator;
 mod query;
+mod routine;
 mod spans;
 pub use spans::Spanned;
 
@@ -3998,6 +4006,11 @@ pub enum Statement {
     ///
     /// See <https://docs.singlestore.com/cloud/reference/sql-reference/pipelines-commands/>
     Pipeline(PipelineStatement),
+    /// SingleStore procedural SQL: `CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE AGGREGATE`,
+    /// `DROP AGGREGATE`, `DO` and `ECHO`.
+    ///
+    /// See <https://docs.singlestore.com/cloud/reference/sql-reference/procedural-sql-reference/>
+    Routine(RoutineStatement),
     /// ```sql
     /// CREATE AGGREGATE
     /// ```
@@ -5893,6 +5906,7 @@ impl fmt::Display for Statement {
             Statement::SingleStoreLoadData(load_data) => load_data.fmt(f),
             Statement::CreatePipeline(create_pipeline) => create_pipeline.fmt(f),
             Statement::Pipeline(pipeline) => pipeline.fmt(f),
+            Statement::Routine(routine) => routine.fmt(f),
             Statement::AlterTable(alter_table) => write!(f, "{alter_table}"),
             Statement::AlterIndex { name, operation } => {
                 write!(f, "ALTER INDEX {name} {operation}")

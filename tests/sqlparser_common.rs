@@ -19755,7 +19755,8 @@ fn parse_create_procedure_with_language() {
 #[test]
 fn parse_create_procedure_with_parameter_modes() {
     let sql = r#"CREATE PROCEDURE test_proc (IN a INTEGER, OUT b TEXT, INOUT c TIMESTAMP, d BOOL) AS BEGIN SELECT 1; END"#;
-    match verified_stmt(sql) {
+    let dialects = all_dialects_where(|d| !d.supports_procedural_sql_blocks());
+    match dialects.verified_stmt(sql) {
         Statement::CreateProcedure {
             or_alter,
             name,
@@ -19819,7 +19820,7 @@ fn parse_create_procedure_with_parameter_modes() {
 
     // parameters with default values
     let sql = r#"CREATE PROCEDURE test_proc (IN a INTEGER = 1, OUT b TEXT = '2', INOUT c TIMESTAMP = NULL, d BOOL = 0) AS BEGIN SELECT 1; END"#;
-    match verified_stmt(sql) {
+    match dialects.verified_stmt(sql) {
         Statement::CreateProcedure {
             or_alter,
             name,
@@ -23159,8 +23160,9 @@ fn parse_grantee_after_public() {
 
 #[test]
 fn parse_create_procedure_empty_parameter_list() {
-    verified_stmt("CREATE PROCEDURE p () AS BEGIN SELECT 1; END");
-    match verified_stmt("CREATE PROCEDURE p AS BEGIN SELECT 1; END") {
+    let dialects = all_dialects_where(|d| !d.supports_procedural_sql_blocks());
+    dialects.verified_stmt("CREATE PROCEDURE p () AS BEGIN SELECT 1; END");
+    match dialects.verified_stmt("CREATE PROCEDURE p AS BEGIN SELECT 1; END") {
         Statement::CreateProcedure { params, .. } => assert_eq!(params, None),
         stmt => panic!("unexpected statement: {stmt:?}"),
     }
@@ -23182,7 +23184,8 @@ fn display_create_procedure_parameter_list_propagates_write_errors() {
         }
     }
 
-    let statement = verified_stmt("CREATE PROCEDURE p () AS BEGIN SELECT 1; END");
+    let statement = all_dialects_where(|d| !d.supports_procedural_sql_blocks())
+        .verified_stmt("CREATE PROCEDURE p () AS BEGIN SELECT 1; END");
     let mut writer = RejectingWriter(" (");
     assert_eq!(write!(writer, "{statement}"), Err(fmt::Error));
 }

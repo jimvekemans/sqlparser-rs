@@ -14303,7 +14303,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a datatype and the column attributes that may follow it:
     /// `<type> [CHARACTER SET <name>] [COLLATE <name>] [[NOT] NULL]`.
-    fn parse_data_type_with_attributes(&mut self) -> Result<DataType, ParserError> {
+    pub(crate) fn parse_data_type_with_attributes(&mut self) -> Result<DataType, ParserError> {
         let data_type = self.parse_data_type()?;
         let mut character_set = None;
         let mut collation = None;

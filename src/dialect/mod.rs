@@ -1522,6 +1522,15 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the bodies of `CREATE PROCEDURE` and `CREATE FUNCTION` are
+    /// procedural SQL blocks, `[DECLARE ...] BEGIN ... END`, with a statement grammar
+    /// of their own that the dialect parses itself.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/procedural-sql-reference/)
+    fn supports_procedural_sql_blocks(&self) -> bool {
+        false
+    }
+
     /// Returns true if a column may be defined as
     /// `<name> AS <expr> PERSISTED {<data_type> | AUTO}`.
     ///
