@@ -147,8 +147,13 @@ impl Dialect for SingleStoreDialect {
         MYSQL.supports_user_host_grantee()
     }
 
+    /// `CLUSTER` may name a table, while `OPTION` starts a query's trailing `OPTION (...)`.
     fn is_table_factor_alias(&self, explicit: bool, kw: &Keyword, parser: &mut Parser) -> bool {
-        (explicit || *kw != Keyword::OPTION) && MYSQL.is_table_factor_alias(explicit, kw, parser)
+        match kw {
+            Keyword::CLUSTER => true,
+            Keyword::OPTION => explicit,
+            _ => MYSQL.is_table_factor_alias(explicit, kw, parser),
+        }
     }
 
     fn supports_table_hints(&self) -> bool {
@@ -247,7 +252,11 @@ impl Dialect for SingleStoreDialect {
     /// `ON` never names a column, so that `INSERT ... SELECT 1 ON DUPLICATE KEY ...` parses;
     /// neither does `OPTION`, which starts a query's trailing `OPTION (...)`.
     fn is_column_alias(&self, kw: &Keyword, parser: &mut Parser) -> bool {
-        !matches!(kw, Keyword::ON | Keyword::OPTION) && MYSQL.is_column_alias(kw, parser)
+        match kw {
+            Keyword::ON | Keyword::OPTION => false,
+            Keyword::CLUSTER => true,
+            _ => MYSQL.is_column_alias(kw, parser),
+        }
     }
 
     fn supports_json_colon_operators(&self) -> bool {
