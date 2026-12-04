@@ -1478,6 +1478,7 @@ fn parse_escaped_quote_identifiers_with_escape() {
             body: Box::new(SetExpr::Select(Box::new(Select {
                 select_token: AttachedToken::empty(),
                 optimizer_hints: vec![],
+                with_hints: vec![],
                 distinct: None,
                 select_modifiers: None,
                 top: None,
@@ -1535,6 +1536,7 @@ fn parse_escaped_quote_identifiers_with_no_escape() {
             body: Box::new(SetExpr::Select(Box::new(Select {
                 select_token: AttachedToken::empty(),
                 optimizer_hints: vec![],
+                with_hints: vec![],
                 distinct: None,
                 select_modifiers: None,
                 top: None,
@@ -1584,6 +1586,7 @@ fn parse_escaped_backticks_with_escape() {
             body: Box::new(SetExpr::Select(Box::new(Select {
                 select_token: AttachedToken::empty(),
                 optimizer_hints: vec![],
+                with_hints: vec![],
                 distinct: None,
                 select_modifiers: None,
                 top: None,
@@ -1637,6 +1640,7 @@ fn parse_escaped_backticks_with_no_escape() {
             body: Box::new(SetExpr::Select(Box::new(Select {
                 select_token: AttachedToken::empty(),
                 optimizer_hints: vec![],
+                with_hints: vec![],
                 distinct: None,
                 select_modifiers: None,
                 top: None,
@@ -2544,6 +2548,7 @@ fn parse_select_with_numeric_prefix_column_name() {
                 Box::new(SetExpr::Select(Box::new(Select {
                     select_token: AttachedToken::empty(),
                     optimizer_hints: vec![],
+                    with_hints: vec![],
                     distinct: None,
                     select_modifiers: None,
                     top: None,
@@ -3421,6 +3426,7 @@ fn parse_substring_in_select() {
                     body: Box::new(SetExpr::Select(Box::new(Select {
                         select_token: AttachedToken::empty(),
                         optimizer_hints: vec![],
+                        with_hints: vec![],
                         distinct: Some(Distinct::Distinct),
                         select_modifiers: None,
                         top: None,
@@ -3771,6 +3777,7 @@ fn parse_hex_string_introducer() {
             body: Box::new(SetExpr::Select(Box::new(Select {
                 select_token: AttachedToken::empty(),
                 optimizer_hints: vec![],
+                with_hints: vec![],
                 distinct: None,
                 select_modifiers: None,
                 top: None,

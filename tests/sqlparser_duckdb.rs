@@ -271,6 +271,7 @@ fn test_select_union_by_name() {
             left: Box::<SetExpr>::new(SetExpr::Select(Box::new(Select {
                 select_token: AttachedToken::empty(),
                 optimizer_hints: vec![],
+                with_hints: vec![],
                 distinct: None,
                 select_modifiers: None,
                 top: None,
@@ -304,6 +305,7 @@ fn test_select_union_by_name() {
             right: Box::<SetExpr>::new(SetExpr::Select(Box::new(Select {
                 select_token: AttachedToken::empty(),
                 optimizer_hints: vec![],
+                with_hints: vec![],
                 distinct: None,
                 select_modifiers: None,
                 top: None,
