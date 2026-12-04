@@ -16981,6 +16981,7 @@ impl<'a> Parser<'a> {
                 return Ok(Select {
                     select_token: AttachedToken(from_token),
                     optimizer_hints: vec![],
+                    with_hints: vec![],
                     distinct: None,
                     select_modifiers: None,
                     top: None,
@@ -17010,6 +17011,8 @@ impl<'a> Parser<'a> {
 
         let select_token = self.expect_keyword(Keyword::SELECT)?;
         let optimizer_hints = self.maybe_parse_optimizer_hints()?;
+        let with_hints =
+            self.parse_optional_with_hints(self.dialect.supports_select_with_hints())?;
         let value_table_mode = self.parse_value_table_mode()?;
 
         let (select_modifiers, distinct_select_modifier) =
@@ -17034,6 +17037,14 @@ impl<'a> Parser<'a> {
 
         if !self.dialect.supports_top_before_distinct() && self.parse_keyword(Keyword::TOP) {
             top = Some(self.parse_top()?);
+        }
+
+        // Hints must directly follow `SELECT`; elsewhere `WITH (...)` would read as a function call.
+        if self.dialect.supports_select_with_hints()
+            && self.peek_keyword(Keyword::WITH)
+            && self.peek_nth_token_ref(1).token == Token::LParen
+        {
+            return self.expected_ref("a select item", self.peek_token_ref());
         }
 
         let projection =
@@ -17169,6 +17180,7 @@ impl<'a> Parser<'a> {
         Ok(Select {
             select_token: AttachedToken(select_token),
             optimizer_hints,
+            with_hints,
             distinct,
             select_modifiers,
             top,
@@ -17196,6 +17208,62 @@ impl<'a> Parser<'a> {
                 SelectFlavor::Standard
             },
         })
+    }
+
+    /// Parses `WITH (name = value, ...)` query hints if `enabled` and present.
+    fn parse_optional_with_hints(&mut self, enabled: bool) -> Result<Vec<Setting>, ParserError> {
+        if enabled
+            && self.peek_keyword(Keyword::WITH)
+            && self.peek_nth_token_ref(1).token == Token::LParen
+        {
+            self.expect_keyword_is(Keyword::WITH)?;
+            self.parse_hint_options()
+        } else {
+            Ok(vec![])
+        }
+    }
+
+    /// Parses `(name = value, ...)` where each value is a literal, a word or a
+    /// parenthesized list of column names.
+    fn parse_hint_options(&mut self) -> Result<Vec<Setting>, ParserError> {
+        self.parse_parenthesized(|p| p.parse_comma_separated(Parser::parse_hint_option))
+    }
+
+    fn parse_hint_option(&mut self) -> Result<Setting, ParserError> {
+        let key = self.parse_hint_word()?;
+        self.expect_token(&Token::Eq)?;
+        let value = match &self.peek_token_ref().token {
+            Token::LParen => Expr::Tuple(self.parse_parenthesized(|p| {
+                p.parse_comma_separated(|p| {
+                    let mut parts = p.parse_period_separated(Parser::parse_hint_word)?;
+                    Ok(if parts.len() == 1 {
+                        Expr::Identifier(parts.remove(0))
+                    } else {
+                        Expr::CompoundIdentifier(parts)
+                    })
+                })
+            })?),
+            Token::Word(w)
+                if w.quote_style.is_none()
+                    && matches!(w.keyword, Keyword::NULL | Keyword::TRUE | Keyword::FALSE) =>
+            {
+                Expr::Value(self.parse_value()?)
+            }
+            Token::Word(_) => Expr::Identifier(self.parse_hint_word()?),
+            Token::SingleQuotedString(_) | Token::DoubleQuotedString(_) | Token::Number(_, _) => {
+                Expr::Value(self.parse_value()?)
+            }
+            _ => return self.expected_ref("a hint value", self.peek_token_ref()),
+        };
+        Ok(Setting { key, value })
+    }
+
+    /// An unquoted or backtick-quoted word; unlike [Self::parse_identifier], not a string.
+    fn parse_hint_word(&mut self) -> Result<Ident, ParserError> {
+        match &self.peek_token_ref().token {
+            Token::Word(_) => self.parse_identifier(),
+            _ => self.expected_ref("an identifier", self.peek_token_ref()),
+        }
     }
 
     /// Returns true if the next token ends a `SELECT` target list before it begins.

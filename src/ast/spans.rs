@@ -2527,6 +2527,7 @@ impl Spanned for Select {
         let Select {
             select_token,
             optimizer_hints: _,
+            with_hints,
             distinct: _, // todo
             select_modifiers: _,
             top: _, // todo, mysql specific
@@ -2553,6 +2554,7 @@ impl Spanned for Select {
 
         union_spans(
             core::iter::once(select_token.0.span)
+                .chain(with_hints.iter().map(|item| item.span()))
                 .chain(projection.iter().map(|item| item.span()))
                 .chain(into.iter().map(|item| item.span()))
                 .chain(from.iter().map(|item| item.span()))

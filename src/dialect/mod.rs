@@ -1539,6 +1539,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if a `SELECT` may carry query hints right after the keyword, as in
+    /// `SELECT WITH (materialize = off) * FROM t`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/query-data/advanced-query-topics/with-common-table-expressions/)
+    fn supports_select_with_hints(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the columnstore key definitions
     /// `SHARD KEY`, `SORT KEY`, `COLUMN GROUP` and `KEY () USING CLUSTERED COLUMNSTORE`.
     ///

@@ -449,6 +449,10 @@ pub struct Select {
     /// [MySQL](https://dev.mysql.com/doc/refman/8.4/en/optimizer-hints.html)
     /// [Oracle](https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/Comments.html#GUID-D316D545-89E2-4D54-977F-FC97815CD62E)
     pub optimizer_hints: Vec<OptimizerHint>,
+    /// Query hints in `SELECT WITH (name = value, ...)`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/query-data/advanced-query-topics/with-common-table-expressions/)
+    pub with_hints: Vec<Setting>,
     /// `SELECT [DISTINCT] ...`
     pub distinct: Option<Distinct>,
     /// MySQL-specific SELECT modifiers.
@@ -523,6 +527,10 @@ impl fmt::Display for Select {
         for hint in &self.optimizer_hints {
             f.write_str(" ")?;
             hint.fmt(f)?;
+        }
+
+        if !self.with_hints.is_empty() {
+            write!(f, " WITH ({})", display_comma_separated(&self.with_hints))?;
         }
 
         if let Some(value_table_mode) = self.value_table_mode {

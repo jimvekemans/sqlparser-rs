@@ -1878,6 +1878,7 @@ fn parse_copy_to() {
                 body: Box::new(SetExpr::Select(Box::new(Select {
                     select_token: AttachedToken::empty(),
                     optimizer_hints: vec![],
+                    with_hints: vec![],
                     distinct: None,
                     select_modifiers: None,
                     top: None,
@@ -4009,6 +4010,7 @@ fn parse_array_subquery_expr() {
                     left: Box::new(SetExpr::Select(Box::new(Select {
                         select_token: AttachedToken::empty(),
                         optimizer_hints: vec![],
+                        with_hints: vec![],
                         distinct: None,
                         select_modifiers: None,
                         top: None,
@@ -4037,6 +4039,7 @@ fn parse_array_subquery_expr() {
                     right: Box::new(SetExpr::Select(Box::new(Select {
                         select_token: AttachedToken::empty(),
                         optimizer_hints: vec![],
+                        with_hints: vec![],
                         distinct: None,
                         select_modifiers: None,
                         top: None,

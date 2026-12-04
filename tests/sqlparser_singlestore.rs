@@ -23,8 +23,8 @@ use sqlparser::ast::{
     IndexOption, IndexType, JsonKeyAccessKind, LoadDataColumn, LoadDataCompression,
     LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource, LoadDataSourceKind,
     LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption, PipelineSetting,
-    PipelineStatement, PipelineTarget, SingleStoreKey, SingleStoreLoadData, SkipErrorKind,
-    SqlOption, Statement, TableConstraint, Value, WarmBlobCacheTarget,
+    PipelineStatement, PipelineTarget, SelectItem, Setting, SingleStoreKey, SingleStoreLoadData,
+    SkipErrorKind, SqlOption, Statement, TableConstraint, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3107,5 +3107,111 @@ fn engine_syntax_errors_the_parser_accepts() {
         "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x + = 1; END",
     ] {
         singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+}
+
+fn hint(key: &str, value: Expr) -> Setting {
+    Setting {
+        key: Ident::new(key),
+        value,
+    }
+}
+
+#[test]
+fn select_with_hints() {
+    for sql in [
+        "SELECT WITH (materialize = off) * FROM t",
+        "SELECT WITH (MATERIALIZE = OFF) a, b FROM t",
+        "SELECT WITH (materialize = 'off') * FROM t",
+        r#"SELECT WITH (materialize = "off") * FROM t"#,
+        "SELECT WITH (`materialize` = `off`) * FROM t",
+        "SELECT WITH (a = 1, b = NULL, c = true, d = (x, y.z)) * FROM t",
+        "SELECT WITH (materialize = off) DISTINCT STRAIGHT_JOIN a FROM t",
+        "SELECT WITH (materialize = off) 1",
+        "SELECT /*+ x */ WITH (materialize = off) a FROM t",
+        "SELECT * FROM (SELECT WITH (materialize = off) a FROM t) AS s",
+        "WITH c AS (SELECT WITH (materialize = off) a FROM t) SELECT * FROM c",
+        "SELECT a FROM t UNION SELECT WITH (materialize = off) a FROM u",
+        "INSERT INTO u SELECT WITH (materialize = off) * FROM t",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+
+    let select = singlestore().verified_only_select_with_canonical(
+        "select with(materialize=off) a from t",
+        "SELECT WITH (materialize = off) a FROM t",
+    );
+    assert_eq!(
+        select.with_hints,
+        vec![hint("materialize", Expr::Identifier(Ident::new("off")))]
+    );
+    assert_eq!(
+        select.projection,
+        vec![SelectItem::UnnamedExpr(Expr::Identifier(Ident::new("a")))]
+    );
+
+    let select = singlestore().verified_only_select("SELECT WITH (d = (x, y.z), e = 'v') * FROM t");
+    assert_eq!(
+        select.with_hints,
+        vec![
+            hint(
+                "d",
+                Expr::Tuple(vec![
+                    Expr::Identifier(Ident::new("x")),
+                    Expr::CompoundIdentifier(vec![Ident::new("y"), Ident::new("z")]),
+                ])
+            ),
+            hint(
+                "e",
+                Expr::Value(Value::SingleQuotedString("v".to_string()).with_empty_span())
+            ),
+        ]
+    );
+
+    for sql in [
+        "SELECT WITH (materialize off) * FROM t",
+        "SELECT WITH () * FROM t",
+        "SELECT WITH (materialize = off,) * FROM t",
+        "SELECT WITH (materialize = 1 + 2) * FROM t",
+        "SELECT WITH (materialize = -1) * FROM t",
+        "SELECT WITH ('materialize' = off) * FROM t",
+        "SELECT WITH (materialize = a.b) * FROM t",
+        "SELECT WITH (materialize = off()) * FROM t",
+        "SELECT WITH (materialize = x'01') * FROM t",
+        "SELECT WITH (materialize = ('off')) * FROM t",
+        "SELECT WITH (materialize = off) FROM t",
+        "SELECT WITH (materialize = off) WITH (materialize = auto) a FROM t",
+        "SELECT DISTINCT WITH (materialize = off) a FROM t",
+        "SELECT STRAIGHT_JOIN WITH (materialize = off) a FROM t",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+
+    let mysql = TestedDialects::new(vec![Box::new(MySqlDialect {})]);
+    let select = mysql.verified_only_select("SELECT with(materialize = off) AS a FROM t");
+    assert!(select.with_hints.is_empty());
+}
+
+#[test]
+#[ignore = "syntax errors on SingleStore that the parser accepts"]
+fn select_with_hint_errors_the_parser_accepts() {
+    singlestore()
+        .parse_sql_statements("SELECT WITH (materialize = on) * FROM t")
+        .unwrap_err();
+}
+
+#[test]
+fn truncated_select_with_hints_never_panic() {
+    let sql = "SELECT WITH (materialize = off, d = (x, y.z)) * FROM t";
+    let chars: Vec<char> = sql.chars().collect();
+    for end in 0..=chars.len() {
+        let prefix: String = chars[..end].iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &prefix);
+    }
+    for skip in 0..chars.len() {
+        let mut shorter = chars.clone();
+        shorter.remove(skip);
+        let shorter: String = shorter.into_iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
     }
 }
