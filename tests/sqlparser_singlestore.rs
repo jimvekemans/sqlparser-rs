@@ -3465,3 +3465,27 @@ fn truncated_cast_to_array_never_panic() {
         let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
     }
 }
+
+#[test]
+fn cluster_as_alias() {
+    for sql in [
+        "SELECT cluster.a FROM t cluster",
+        "SELECT cluster.a FROM t AS cluster",
+        "SELECT t.a FROM t JOIN u cluster ON t.a = cluster.a",
+        "SELECT * FROM t cluster WHERE cluster.a = 1",
+        "SELECT cluster FROM (SELECT a AS cluster FROM t) AS s",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    singlestore().one_statement_parses_to("SELECT a cluster FROM t", "SELECT a AS cluster FROM t");
+
+    let select = singlestore().verified_only_select("SELECT * FROM t cluster JOIN u ON true");
+    match &select.from[0].relation {
+        TableFactor::Table { name, alias, .. } => {
+            assert_eq!(name.to_string(), "t");
+            assert_eq!(alias.as_ref().unwrap().name.value, "cluster");
+        }
+        other => panic!("expected table t, got {other:?}"),
+    }
+    assert_eq!(select.from[0].joins.len(), 1);
+}
