@@ -3489,3 +3489,49 @@ fn cluster_as_alias() {
     }
     assert_eq!(select.from[0].joins.len(), 1);
 }
+
+#[test]
+fn repeated_select_distinct() {
+    for (sql, canonical) in [
+        (
+            "SELECT DISTINCT DISTINCT a FROM t",
+            "SELECT DISTINCT a FROM t",
+        ),
+        (
+            "SELECT DISTINCT DISTINCT DISTINCT a FROM t",
+            "SELECT DISTINCT a FROM t",
+        ),
+        (
+            "SELECT DISTINCTROW DISTINCT a FROM t",
+            "SELECT DISTINCT a FROM t",
+        ),
+        (
+            "SELECT DISTINCT DISTINCTROW a FROM t",
+            "SELECT DISTINCT a FROM t",
+        ),
+        ("SELECT ALL ALL a FROM t", "SELECT ALL a FROM t"),
+        (
+            "SELECT DISTINCT STRAIGHT_JOIN DISTINCT a FROM t",
+            "SELECT DISTINCT STRAIGHT_JOIN a FROM t",
+        ),
+        (
+            "SELECT WITH (materialize = off) DISTINCT DISTINCT a FROM t",
+            "SELECT WITH (materialize = off) DISTINCT a FROM t",
+        ),
+    ] {
+        singlestore().one_statement_parses_to(sql, canonical);
+    }
+
+    for sql in [
+        "SELECT DISTINCT ALL a FROM t",
+        "SELECT ALL DISTINCT a FROM t",
+        "SELECT DISTINCT DISTINCT ALL a FROM t",
+        "SELECT ALL ALL DISTINCT a FROM t",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("SELECT DISTINCT DISTINCT a FROM t")
+        .unwrap_err();
+}
