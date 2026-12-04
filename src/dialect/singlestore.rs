@@ -322,6 +322,14 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_array_typedef_with_parentheses(&self) -> bool {
+        true
+    }
+
+    fn supports_array_element_not_null(&self) -> bool {
+        true
+    }
+
     fn parse_column_option(
         &self,
         parser: &mut Parser,

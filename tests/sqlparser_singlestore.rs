@@ -18,14 +18,14 @@
 //! Test SQL syntax, specific to [sqlparser::dialect::SingleStoreDialect].
 
 use sqlparser::ast::{
-    AlterPipelineOperation, AlterTable, AlterTableOperation, AlterTableType, BinaryOperator,
-    CastKind, ColumnOption, CreatePipeline, CreateTable, CreateTableOptions, DataType, Expr, Ident,
-    IndexOption, IndexType, JoinOperator, JsonKeyAccessKind, LoadDataColumn, LoadDataCompression,
-    LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource, LoadDataSourceKind,
-    LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption, PipelineSetting,
-    PipelineStatement, PipelineTarget, SelectItem, SetExpr, Setting, SingleStoreKey,
-    SingleStoreLoadData, SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, Value,
-    WarmBlobCacheTarget,
+    AlterPipelineOperation, AlterTable, AlterTableOperation, AlterTableType, ArrayElemTypeDef,
+    BinaryOperator, CastKind, ColumnOption, CreatePipeline, CreateTable, CreateTableOptions,
+    DataType, Expr, Ident, IndexOption, IndexType, JoinOperator, JsonKeyAccessKind, LoadDataColumn,
+    LoadDataCompression, LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource,
+    LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption,
+    PipelineSetting, PipelineStatement, PipelineTarget, SelectItem, SetExpr, Setting,
+    SingleStoreKey, SingleStoreLoadData, SkipErrorKind, SqlOption, Statement, TableConstraint,
+    TableFactor, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3078,6 +3078,7 @@ fn statements_not_implemented() {
         "CREATE DATABASE IF NOT EXISTS d PARTITIONS 2",
         "PROFILE SELECT a FROM s",
         "SHOW CREATE AGGREGATE agg1",
+        "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s",
     ] {
         singlestore().parse_sql_statements(sql).expect(sql);
     }
@@ -3106,6 +3107,7 @@ fn engine_syntax_errors_the_parser_accepts() {
         "CALL p2",
         "CREATE OR REPLACE PROCEDURE pp() AS DECLARE e EXCEPTION; BEGIN RAISE e; END",
         "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x + = 1; END",
+        "SELECT CAST(a AS ARRAY(TEXT)) FROM s",
     ] {
         singlestore().parse_sql_statements(sql).unwrap_err();
     }
@@ -3391,6 +3393,66 @@ fn query_option_errors_the_parser_accepts() {
 #[test]
 fn truncated_query_option_clause_never_panic() {
     let sql = r#"SELECT a FROM t ORDER BY a LIMIT 1 OPTION (materialize_ctes = "OFF", x = (a.b))"#;
+    let chars: Vec<char> = sql.chars().collect();
+    for end in 0..=chars.len() {
+        let prefix: String = chars[..end].iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &prefix);
+    }
+    for skip in 0..chars.len() {
+        let mut shorter = chars.clone();
+        shorter.remove(skip);
+        let shorter: String = shorter.into_iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
+    }
+}
+
+#[test]
+fn cast_to_array() {
+    for sql in [
+        "SELECT (SPLIT(a, '-') :> Array(TEXT))[1] FROM t",
+        "SELECT (SPLIT(a, '-') :> Array(VARCHAR(10)))[a + 0] FROM t",
+        "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NOT NULL))[0] FROM t",
+        "SELECT LENGTH((SPLIT(a, '-') :> Array(Array(INT)))) FROM t",
+        "SELECT CASE WHEN a LIKE '%x-%' THEN (SPLIT(a, '-') :> Array(TEXT))[1] END FROM t",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+
+    let select = singlestore().verified_only_select_with_canonical(
+        "SELECT (split(a, '-') :> array(text))[1] FROM t",
+        "SELECT (split(a, '-') :> Array(TEXT))[1] FROM t",
+    );
+    match &select.projection[0] {
+        SelectItem::UnnamedExpr(Expr::CompoundFieldAccess { root, .. }) => match root.as_ref() {
+            Expr::Nested(inner) => match inner.as_ref() {
+                Expr::Cast {
+                    kind: CastKind::ColonGt,
+                    data_type,
+                    ..
+                } => assert_eq!(
+                    *data_type,
+                    DataType::Array(ArrayElemTypeDef::Parenthesis(Box::new(DataType::Text)))
+                ),
+                other => panic!("expected cast, got {other:?}"),
+            },
+            other => panic!("expected nested cast, got {other:?}"),
+        },
+        other => panic!("expected subscript, got {other:?}"),
+    }
+
+    for sql in [
+        "SELECT (SPLIT(a, '-') :> ARRAY<TEXT>)[1] FROM t",
+        "SELECT (SPLIT(a, '-') :> ARRAY)[1] FROM t",
+        "SELECT (SPLIT(a, '-') :> TEXT[])[1] FROM t",
+        "SELECT (SPLIT(a, '-') :> ARRAY())[1] FROM t",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+}
+
+#[test]
+fn truncated_cast_to_array_never_panic() {
+    let sql = "SELECT (SPLIT(a, '-') :> ARRAY(VARCHAR(10) NOT NULL))[1] FROM t";
     let chars: Vec<char> = sql.chars().collect();
     for end in 0..=chars.len() {
         let prefix: String = chars[..end].iter().collect();
