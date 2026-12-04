@@ -436,6 +436,7 @@ pub fn join(relation: TableFactor) -> Join {
     Join {
         relation,
         global: false,
+        with_hints: vec![],
         join_operator: JoinOperator::Join(JoinConstraint::Natural),
     }
 }

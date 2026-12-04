@@ -5451,6 +5451,7 @@ impl<'a> Parser<'a> {
                         previous.joins.push(Join {
                             relation: table.relation,
                             global: false,
+                            with_hints: vec![],
                             join_operator: JoinOperator::Join(constraint),
                         });
                         previous.joins.extend(parser.parse_joins()?);
@@ -18337,6 +18338,10 @@ impl<'a> Parser<'a> {
                 } else {
                     return self.expected_ref("JOIN or APPLY after CROSS", self.peek_token_ref());
                 };
+                let with_hints = self.parse_optional_with_hints(
+                    self.dialect.supports_join_with_hints()
+                        && matches!(join_operator, JoinOperator::CrossJoin(_)),
+                )?;
                 let relation = self.parse_table_factor()?;
                 let join_operator = if matches!(join_operator, JoinOperator::CrossJoin(_))
                     && self.dialect.supports_cross_join_constraint()
@@ -18350,6 +18355,7 @@ impl<'a> Parser<'a> {
                     relation,
                     global,
                     join_operator,
+                    with_hints,
                 }
             } else if self.parse_keyword(Keyword::OUTER) {
                 // MSSQL extension, similar to LEFT JOIN LATERAL .. ON 1=1
@@ -18357,6 +18363,7 @@ impl<'a> Parser<'a> {
                 Join {
                     relation: self.parse_table_factor()?,
                     global,
+                    with_hints: vec![],
                     join_operator: JoinOperator::OuterApply,
                 }
             } else if self.parse_keyword(Keyword::ASOF) {
@@ -18367,6 +18374,7 @@ impl<'a> Parser<'a> {
                 Join {
                     relation,
                     global,
+                    with_hints: vec![],
                     join_operator: JoinOperator::AsOf {
                         match_condition,
                         constraint: self.parse_join_constraint(false)?,
@@ -18379,6 +18387,7 @@ impl<'a> Parser<'a> {
                 Join {
                     relation: self.parse_table_factor()?,
                     global,
+                    with_hints: vec![],
                     join_operator: JoinOperator::InnerArrayJoin,
                 }
             } else if self.dialect.supports_array_join_syntax()
@@ -18388,6 +18397,7 @@ impl<'a> Parser<'a> {
                 Join {
                     relation: self.parse_table_factor()?,
                     global,
+                    with_hints: vec![],
                     join_operator: JoinOperator::LeftArrayJoin,
                 }
             } else if self.dialect.supports_array_join_syntax()
@@ -18397,6 +18407,7 @@ impl<'a> Parser<'a> {
                 Join {
                     relation: self.parse_table_factor()?,
                     global,
+                    with_hints: vec![],
                     join_operator: JoinOperator::ArrayJoin,
                 }
             } else {
@@ -18494,6 +18505,8 @@ impl<'a> Parser<'a> {
                     }
                     _ => break,
                 };
+                let with_hints =
+                    self.parse_optional_with_hints(self.dialect.supports_join_with_hints())?;
                 let mut relation = self.parse_table_factor()?;
 
                 if !self
@@ -18514,6 +18527,7 @@ impl<'a> Parser<'a> {
                     relation,
                     global,
                     join_operator: join_operator_type(join_constraint),
+                    with_hints,
                 }
             };
             joins.push(join);
