@@ -128,6 +128,7 @@ impl Spanned for Query {
             settings: _,       // todo, clickhouse specific
             format_clause: _,  // todo, clickhouse specific
             pipe_operators: _, // todo bigquery specific
+            options,
         } = self;
 
         union_spans(
@@ -136,7 +137,8 @@ impl Spanned for Query {
                 .chain(core::iter::once(body.span()))
                 .chain(order_by.as_ref().map(|i| i.span()))
                 .chain(limit_clause.as_ref().map(|i| i.span()))
-                .chain(fetch.as_ref().map(|i| i.span())),
+                .chain(fetch.as_ref().map(|i| i.span()))
+                .chain(options.iter().map(|i| i.span())),
         )
     }
 }

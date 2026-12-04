@@ -23,8 +23,9 @@ use sqlparser::ast::{
     IndexOption, IndexType, JoinOperator, JsonKeyAccessKind, LoadDataColumn, LoadDataCompression,
     LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource, LoadDataSourceKind,
     LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption, PipelineSetting,
-    PipelineStatement, PipelineTarget, SelectItem, Setting, SingleStoreKey, SingleStoreLoadData,
-    SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
+    PipelineStatement, PipelineTarget, SelectItem, SetExpr, Setting, SingleStoreKey,
+    SingleStoreLoadData, SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, Value,
+    WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3302,6 +3303,94 @@ fn join_hints_after_the_alias() {
 #[test]
 fn truncated_join_with_hints_never_panic() {
     let sql = "SELECT * FROM t a STRAIGHT_JOIN WITH (partition_left = (a.x, a.y), partition_right = (b.x, b.y)) u b ON a.x = b.x";
+    let chars: Vec<char> = sql.chars().collect();
+    for end in 0..=chars.len() {
+        let prefix: String = chars[..end].iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &prefix);
+    }
+    for skip in 0..chars.len() {
+        let mut shorter = chars.clone();
+        shorter.remove(skip);
+        let shorter: String = shorter.into_iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
+    }
+}
+
+#[test]
+fn query_option_clause() {
+    for sql in [
+        r#"SELECT * FROM t OPTION (materialize_ctes = "OFF")"#,
+        "SELECT * FROM t OPTION (materialize_ctes = 'OFF')",
+        "SELECT * FROM t OPTION (materialize_ctes = off, interpreter_mode = compile)",
+        r#"WITH c AS (SELECT a FROM t) SELECT * FROM c OPTION (materialize_ctes = "OFF")"#,
+        r#"SELECT * FROM t WHERE a = 1 GROUP BY a ORDER BY a LIMIT 1 OPTION (materialize_ctes = "OFF")"#,
+        r#"SELECT * FROM t FOR UPDATE OPTION (materialize_ctes = "OFF")"#,
+        r#"SELECT a FROM t UNION SELECT a FROM u OPTION (materialize_ctes = "OFF")"#,
+        r#"(SELECT a FROM t) OPTION (materialize_ctes = "OFF")"#,
+        r#"INSERT INTO u SELECT * FROM t OPTION (materialize_ctes = "OFF")"#,
+        r#"SELECT WITH (materialize = off) * FROM t OPTION (materialize_ctes = "OFF")"#,
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+
+    let query =
+        singlestore().verified_query(r#"SELECT * FROM final OPTION (materialize_ctes = "OFF")"#);
+    assert_eq!(
+        query.options,
+        vec![hint(
+            "materialize_ctes",
+            Expr::Value(Value::DoubleQuotedString("OFF".to_string()).with_empty_span())
+        )]
+    );
+    match *query.body {
+        SetExpr::Select(select) => match &select.from[0].relation {
+            TableFactor::Table { name, alias, .. } => {
+                assert_eq!(name.to_string(), "final");
+                assert!(alias.is_none());
+            }
+            other => panic!("expected table final, got {other:?}"),
+        },
+        other => panic!("expected select, got {other:?}"),
+    }
+    singlestore().one_statement_parses_to(
+        r#"select * from t option(materialize_ctes="OFF")"#,
+        r#"SELECT * FROM t OPTION (materialize_ctes = "OFF")"#,
+    );
+
+    for sql in [
+        "SELECT * FROM t OPTION ()",
+        r#"SELECT * FROM t OPTION materialize_ctes = "OFF""#,
+        r#"SELECT * FROM t OPTION (materialize_ctes "OFF")"#,
+        r#"SELECT * FROM t OPTION (materialize_ctes = "OFF",)"#,
+        r#"SELECT * FROM t OPTION (materialize_ctes = "OFF") OPTION (interpreter_mode = compile)"#,
+        r#"SELECT * FROM t OPTION (materialize_ctes = "OFF") ORDER BY a"#,
+        r#"SELECT * FROM t OPTION (materialize_ctes = "OFF") LIMIT 1"#,
+        r#"SELECT * FROM t OPTION (materialize_ctes = "OFF") FOR UPDATE"#,
+        "SELECT * FROM t option",
+        "SELECT 1 option",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+
+    let mysql = TestedDialects::new(vec![Box::new(MySqlDialect {})]);
+    mysql
+        .parse_sql_statements(r#"SELECT * FROM t OPTION (materialize_ctes = "OFF")"#)
+        .unwrap_err();
+}
+
+#[test]
+#[ignore = "syntax errors on SingleStore that the parser accepts"]
+fn query_option_errors_the_parser_accepts() {
+    singlestore()
+        .parse_sql_statements(
+            r#"SELECT * FROM (SELECT a FROM t OPTION (materialize_ctes = "OFF")) AS s"#,
+        )
+        .unwrap_err();
+}
+
+#[test]
+fn truncated_query_option_clause_never_panic() {
+    let sql = r#"SELECT a FROM t ORDER BY a LIMIT 1 OPTION (materialize_ctes = "OFF", x = (a.b))"#;
     let chars: Vec<char> = sql.chars().collect();
     for end in 0..=chars.len() {
         let prefix: String = chars[..end].iter().collect();

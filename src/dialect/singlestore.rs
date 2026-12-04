@@ -148,7 +148,7 @@ impl Dialect for SingleStoreDialect {
     }
 
     fn is_table_factor_alias(&self, explicit: bool, kw: &Keyword, parser: &mut Parser) -> bool {
-        MYSQL.is_table_factor_alias(explicit, kw, parser)
+        (explicit || *kw != Keyword::OPTION) && MYSQL.is_table_factor_alias(explicit, kw, parser)
     }
 
     fn supports_table_hints(&self) -> bool {
@@ -244,9 +244,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
-    /// `ON` never names a column, so that `INSERT ... SELECT 1 ON DUPLICATE KEY ...` parses.
+    /// `ON` never names a column, so that `INSERT ... SELECT 1 ON DUPLICATE KEY ...` parses;
+    /// neither does `OPTION`, which starts a query's trailing `OPTION (...)`.
     fn is_column_alias(&self, kw: &Keyword, parser: &mut Parser) -> bool {
-        *kw != Keyword::ON && MYSQL.is_column_alias(kw, parser)
+        !matches!(kw, Keyword::ON | Keyword::OPTION) && MYSQL.is_column_alias(kw, parser)
     }
 
     fn supports_json_colon_operators(&self) -> bool {
@@ -314,6 +315,10 @@ impl Dialect for SingleStoreDialect {
     }
 
     fn supports_join_with_hints(&self) -> bool {
+        true
+    }
+
+    fn supports_query_option_clause(&self) -> bool {
         true
     }
 
