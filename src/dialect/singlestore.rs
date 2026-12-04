@@ -331,6 +331,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_repeated_select_distinct(&self) -> bool {
+        true
+    }
+
     fn supports_array_typedef_with_parentheses(&self) -> bool {
         true
     }

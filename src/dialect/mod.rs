@@ -1562,6 +1562,12 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `SELECT` may repeat `DISTINCT` (or `DISTINCTROW`) or `ALL` among
+    /// its modifiers, as in `SELECT DISTINCT DISTINCT a FROM t`.
+    fn supports_repeated_select_distinct(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the columnstore key definitions
     /// `SHARD KEY`, `SORT KEY`, `COLUMN GROUP` and `KEY () USING CLUSTERED COLUMNSTORE`.
     ///

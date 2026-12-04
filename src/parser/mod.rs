@@ -17401,6 +17401,12 @@ impl<'a> Parser<'a> {
                 Keyword::DISTINCTROW if distinct.is_none() => {
                     distinct = Some(Distinct::Distinct);
                 }
+                Keyword::DISTINCT | Keyword::DISTINCTROW
+                    if distinct == Some(Distinct::Distinct)
+                        && self.dialect.supports_repeated_select_distinct() => {}
+                Keyword::ALL
+                    if distinct == Some(Distinct::All)
+                        && self.dialect.supports_repeated_select_distinct() => {}
                 Keyword::HIGH_PRIORITY => modifiers.high_priority = true,
                 Keyword::STRAIGHT_JOIN => modifiers.straight_join = true,
                 Keyword::SQL_SMALL_RESULT => modifiers.sql_small_result = true,
