@@ -542,6 +542,7 @@ fn parse_mssql_openjson() {
                     alias: table_alias(true, "B")
                 },
                 global: false,
+                with_hints: vec![],
                 join_operator: JoinOperator::CrossApply
             }]
         }],
@@ -597,6 +598,7 @@ fn parse_mssql_openjson() {
                     alias: table_alias(true, "B")
                 },
                 global: false,
+                with_hints: vec![],
                 join_operator: JoinOperator::CrossApply
             }]
         }],
@@ -652,6 +654,7 @@ fn parse_mssql_openjson() {
                     alias: table_alias(true, "B")
                 },
                 global: false,
+                with_hints: vec![],
                 join_operator: JoinOperator::CrossApply
             }]
         }],
@@ -687,6 +690,7 @@ fn parse_mssql_openjson() {
                     alias: table_alias(true, "B")
                 },
                 global: false,
+                with_hints: vec![],
                 join_operator: JoinOperator::CrossApply
             }]
         }],
@@ -722,6 +726,7 @@ fn parse_mssql_openjson() {
                     alias: table_alias(true, "B")
                 },
                 global: false,
+                with_hints: vec![],
                 join_operator: JoinOperator::CrossApply
             }]
         }],

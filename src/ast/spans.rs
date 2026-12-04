@@ -2449,9 +2449,15 @@ impl Spanned for Join {
             relation,
             global: _, // bool
             join_operator,
+            with_hints,
         } = self;
 
-        relation.span().union(&join_operator.span())
+        union_spans(
+            with_hints
+                .iter()
+                .map(|h| h.span())
+                .chain([relation.span(), join_operator.span()]),
+        )
     }
 }
 

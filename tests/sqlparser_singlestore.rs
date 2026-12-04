@@ -20,11 +20,11 @@
 use sqlparser::ast::{
     AlterPipelineOperation, AlterTable, AlterTableOperation, AlterTableType, BinaryOperator,
     CastKind, ColumnOption, CreatePipeline, CreateTable, CreateTableOptions, DataType, Expr, Ident,
-    IndexOption, IndexType, JsonKeyAccessKind, LoadDataColumn, LoadDataCompression,
+    IndexOption, IndexType, JoinOperator, JsonKeyAccessKind, LoadDataColumn, LoadDataCompression,
     LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource, LoadDataSourceKind,
     LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption, PipelineSetting,
     PipelineStatement, PipelineTarget, SelectItem, Setting, SingleStoreKey, SingleStoreLoadData,
-    SkipErrorKind, SqlOption, Statement, TableConstraint, Value, WarmBlobCacheTarget,
+    SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3203,6 +3203,105 @@ fn select_with_hint_errors_the_parser_accepts() {
 #[test]
 fn truncated_select_with_hints_never_panic() {
     let sql = "SELECT WITH (materialize = off, d = (x, y.z)) * FROM t";
+    let chars: Vec<char> = sql.chars().collect();
+    for end in 0..=chars.len() {
+        let prefix: String = chars[..end].iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &prefix);
+    }
+    for skip in 0..chars.len() {
+        let mut shorter = chars.clone();
+        shorter.remove(skip);
+        let shorter: String = shorter.into_iter().collect();
+        let _ = Parser::parse_sql(&SingleStoreDialect {}, &shorter);
+    }
+}
+
+#[test]
+fn join_with_hints() {
+    for sql in [
+        "SELECT * FROM t AS a LEFT JOIN WITH (partition_left = (a.x, a.y), partition_right = (b.x, b.y)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a INNER JOIN WITH (partition_right = (b.x), partition_left = (a.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a LEFT OUTER JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a RIGHT JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a FULL JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a STRAIGHT_JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a CROSS JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b",
+        "SELECT * FROM t AS a NATURAL JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b USING(x)",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (a.x), partition_right = (b.x)) (SELECT * FROM u) AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (`a`.`x`), partition_right = (b.x)) d.u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b ON a.x = b.x JOIN WITH (partition_left = (a.y), partition_right = (c.y)) t AS c ON a.y = c.y",
+        "SELECT WITH (materialize = off) * FROM t AS a JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u AS b ON a.x = b.x",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+
+    let select = singlestore().verified_only_select_with_canonical(
+        "select * from t a left join with(partition_left=(a.x),partition_right=(b.x)) u b on a.x = b.x",
+        "SELECT * FROM t a LEFT JOIN WITH (partition_left = (a.x), partition_right = (b.x)) u b ON a.x = b.x",
+    );
+    let join = &select.from[0].joins[0];
+    let column = |t: &str| {
+        Expr::Tuple(vec![Expr::CompoundIdentifier(vec![
+            Ident::new(t),
+            Ident::new("x"),
+        ])])
+    };
+    assert_eq!(
+        join.with_hints,
+        vec![
+            hint("partition_left", column("a")),
+            hint("partition_right", column("b")),
+        ]
+    );
+    match &join.relation {
+        TableFactor::Table {
+            name, alias, args, ..
+        } => {
+            assert_eq!(name.to_string(), "u");
+            assert_eq!(alias.as_ref().unwrap().name.value, "b");
+            assert!(args.is_none());
+        }
+        other => panic!("expected table u, got {other:?}"),
+    }
+    assert!(matches!(join.join_operator, JoinOperator::Left(_)));
+
+    for sql in [
+        "SELECT * FROM t AS a JOIN WITH () u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = a.x, partition_right = b.x) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (a.x + 1), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = ('x'), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (1), partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (a.x), partition_right = (b.x),) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN WITH (partition_left = (a.x)) WITH (partition_right = (b.x)) u AS b ON a.x = b.x",
+        "SELECT * FROM t AS a JOIN u WITH (partition_left = (a.x), partition_right = (b.x)) b ON a.x = b.x",
+        "SELECT * FROM t AS a, WITH (partition_left = (a.x), partition_right = (b.x)) u AS b",
+        "SELECT * FROM WITH (partition_left = (a.x)) t AS a",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+
+    let mysql = TestedDialects::new(vec![Box::new(MySqlDialect {})]);
+    let select = mysql.verified_only_select("SELECT * FROM t JOIN with(a) AS b ON true");
+    assert!(select.from[0].joins[0].with_hints.is_empty());
+}
+
+#[test]
+#[ignore = "valid on SingleStore: join hints after the alias parse as table hints"]
+fn join_hints_after_the_alias() {
+    let sql = "SELECT * FROM t AS a JOIN u b WITH (partition_left = (a.x), partition_right = (b.x)) ON a.x = b.x";
+    let Statement::Query(query) = singlestore().one_statement_parses_to(sql, "") else {
+        panic!("expected a query");
+    };
+    let select = query.body.as_select().unwrap();
+    assert_eq!(select.from[0].joins[0].with_hints.len(), 2);
+}
+
+#[test]
+fn truncated_join_with_hints_never_panic() {
+    let sql = "SELECT * FROM t a STRAIGHT_JOIN WITH (partition_left = (a.x, a.y), partition_right = (b.x, b.y)) u b ON a.x = b.x";
     let chars: Vec<char> = sql.chars().collect();
     for end in 0..=chars.len() {
         let prefix: String = chars[..end].iter().collect();

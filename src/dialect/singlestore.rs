@@ -313,6 +313,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_join_with_hints(&self) -> bool {
+        true
+    }
+
     fn parse_column_option(
         &self,
         parser: &mut Parser,

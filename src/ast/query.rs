@@ -2750,6 +2750,9 @@ pub struct Join {
     pub global: bool,
     /// The join operator and its constraint (INNER/LEFT/RIGHT/CROSS/ASOF/etc.).
     pub join_operator: JoinOperator,
+    /// Hints between the join keyword and the relation (SingleStore), as in
+    /// `JOIN WITH (partition_left = (a.x), partition_right = (b.x)) t`.
+    pub with_hints: Vec<Setting>,
 }
 
 impl fmt::Display for Join {
@@ -2781,114 +2784,127 @@ impl fmt::Display for Join {
         if self.global {
             write!(f, "GLOBAL ")?;
         }
+        let relation = JoinRelation(self);
 
         match &self.join_operator {
             JoinOperator::Join(constraint) => f.write_fmt(format_args!(
                 "{}JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::Inner(constraint) => f.write_fmt(format_args!(
                 "{}INNER JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::Left(constraint) => f.write_fmt(format_args!(
                 "{}LEFT JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::LeftOuter(constraint) => f.write_fmt(format_args!(
                 "{}LEFT OUTER JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::Right(constraint) => f.write_fmt(format_args!(
                 "{}RIGHT JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::RightOuter(constraint) => f.write_fmt(format_args!(
                 "{}RIGHT OUTER JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::FullOuter(constraint) => f.write_fmt(format_args!(
                 "{}FULL JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::CrossJoin(constraint) => f.write_fmt(format_args!(
                 "CROSS JOIN {}{}",
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::Semi(constraint) => f.write_fmt(format_args!(
                 "{}SEMI JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::LeftSemi(constraint) => f.write_fmt(format_args!(
                 "{}LEFT SEMI JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::RightSemi(constraint) => f.write_fmt(format_args!(
                 "{}RIGHT SEMI JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::Anti(constraint) => f.write_fmt(format_args!(
                 "{}ANTI JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::LeftAnti(constraint) => f.write_fmt(format_args!(
                 "{}LEFT ANTI JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::RightAnti(constraint) => f.write_fmt(format_args!(
                 "{}RIGHT ANTI JOIN {}{}",
                 prefix(constraint),
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
-            JoinOperator::CrossApply => f.write_fmt(format_args!("CROSS APPLY {}", self.relation)),
-            JoinOperator::OuterApply => f.write_fmt(format_args!("OUTER APPLY {}", self.relation)),
+            JoinOperator::CrossApply => f.write_fmt(format_args!("CROSS APPLY {}", relation)),
+            JoinOperator::OuterApply => f.write_fmt(format_args!("OUTER APPLY {}", relation)),
             JoinOperator::AsOf {
                 match_condition,
                 constraint,
             } => f.write_fmt(format_args!(
                 "ASOF JOIN {} MATCH_CONDITION ({match_condition}){}",
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
             JoinOperator::StraightJoin(constraint) => f.write_fmt(format_args!(
                 "STRAIGHT_JOIN {}{}",
-                self.relation,
+                relation,
                 suffix(constraint)
             )),
-            JoinOperator::ArrayJoin => f.write_fmt(format_args!("ARRAY JOIN {}", self.relation)),
+            JoinOperator::ArrayJoin => f.write_fmt(format_args!("ARRAY JOIN {}", relation)),
             JoinOperator::LeftArrayJoin => {
-                f.write_fmt(format_args!("LEFT ARRAY JOIN {}", self.relation))
+                f.write_fmt(format_args!("LEFT ARRAY JOIN {}", relation))
             }
             JoinOperator::InnerArrayJoin => {
-                f.write_fmt(format_args!("INNER ARRAY JOIN {}", self.relation))
+                f.write_fmt(format_args!("INNER ARRAY JOIN {}", relation))
             }
         }
+    }
+}
+
+/// A join's relation, preceded by its `WITH (...)` hints.
+struct JoinRelation<'a>(&'a Join);
+
+impl fmt::Display for JoinRelation<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if !self.0.with_hints.is_empty() {
+            write!(f, "WITH ({}) ", display_comma_separated(&self.0.with_hints))?;
+        }
+        self.0.relation.fmt(f)
     }
 }
 

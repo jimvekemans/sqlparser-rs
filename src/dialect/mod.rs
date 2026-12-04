@@ -1547,6 +1547,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if a join may carry hints between the join keyword and the
+    /// relation, as in `LEFT JOIN WITH (partition_left = (a.x), partition_right = (b.x)) t b`
+    /// (SingleStore).
+    fn supports_join_with_hints(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the columnstore key definitions
     /// `SHARD KEY`, `SORT KEY`, `COLUMN GROUP` and `KEY () USING CLUSTERED COLUMNSTORE`.
     ///

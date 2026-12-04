@@ -2833,6 +2833,7 @@ fn parse_update_with_joins() {
                             inheritance: None,
                         },
                         global: false,
+                        with_hints: vec![],
                         join_operator: JoinOperator::Join(JoinConstraint::On(Expr::BinaryOp {
                             left: Box::new(Expr::CompoundIdentifier(vec![
                                 Ident::new("o"),
