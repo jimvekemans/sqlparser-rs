@@ -66,6 +66,10 @@ pub struct Query {
 
     /// Pipe operator
     pub pipe_operators: Vec<PipeOperator>,
+    /// Query hints in a trailing `OPTION (name = value, ...)`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/query-data/advanced-query-topics/with-common-table-expressions/)
+    pub options: Vec<Setting>,
 }
 
 impl fmt::Display for Query {
@@ -98,6 +102,9 @@ impl fmt::Display for Query {
         if let Some(ref for_clause) = self.for_clause {
             f.write_str(" ")?;
             for_clause.fmt(f)?;
+        }
+        if !self.options.is_empty() {
+            write!(f, " OPTION ({})", display_comma_separated(&self.options))?;
         }
         if let Some(ref format) = self.format_clause {
             f.write_str(" ")?;

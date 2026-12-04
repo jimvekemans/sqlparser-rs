@@ -1554,6 +1554,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if a query may end with `OPTION (name = value, ...)`, as in
+    /// `SELECT * FROM t OPTION (materialize_ctes = "OFF")`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/query-data/advanced-query-topics/with-common-table-expressions/)
+    fn supports_query_option_clause(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the columnstore key definitions
     /// `SHARD KEY`, `SORT KEY`, `COLUMN GROUP` and `KEY () USING CLUSTERED COLUMNSTORE`.
     ///

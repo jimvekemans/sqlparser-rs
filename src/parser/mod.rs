@@ -16327,6 +16327,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                options: vec![],
             }
             .into())
         } else if self.parse_keyword(Keyword::UPDATE) {
@@ -16341,6 +16342,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                options: vec![],
             }
             .into())
         } else if self.parse_keyword(Keyword::DELETE) {
@@ -16355,6 +16357,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                options: vec![],
             }
             .into())
         } else if self.parse_keyword(Keyword::MERGE) {
@@ -16369,6 +16372,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                options: vec![],
             }
             .into())
         } else {
@@ -16406,6 +16410,14 @@ impl<'a> Parser<'a> {
                 limit_clause = self.parse_optional_limit_clause()?;
             }
 
+            let options = if self.dialect.supports_query_option_clause()
+                && self.parse_keyword(Keyword::OPTION)
+            {
+                self.parse_hint_options()?
+            } else {
+                vec![]
+            };
+
             let format_clause =
                 if self.dialect.supports_select_format() && self.parse_keyword(Keyword::FORMAT) {
                     if self.parse_keyword(Keyword::NULL) {
@@ -16435,6 +16447,7 @@ impl<'a> Parser<'a> {
                 settings,
                 format_clause,
                 pipe_operators,
+                options,
             }
             .into())
         }
@@ -18515,6 +18528,7 @@ impl<'a> Parser<'a> {
                     settings: None,
                     format_clause: None,
                     pipe_operators: vec![],
+                    options: vec![],
                 }),
                 alias,
                 sample: None,
