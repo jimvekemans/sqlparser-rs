@@ -24,9 +24,9 @@ use sqlparser::ast::{
     JsonKeyAccessKind, LoadDataColumn, LoadDataCompression, LoadDataErrorMode, LoadDataFormat,
     LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, LockType, OnInsert,
     OptimizeMode, OrderBySort, PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget,
-    QueryInto, SelectItem, SetExpr, Setting, ShowCreateObject, SingleStoreKey, SingleStoreLoadData,
-    SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, UpdateTableFromKind, Value,
-    WarmBlobCacheTarget,
+    QueryInto, RenameTableNameKind, SelectItem, SetExpr, Setting, ShowCreateObject, SingleStoreKey,
+    SingleStoreLoadData, SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor,
+    UpdateTableFromKind, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3913,5 +3913,31 @@ fn alter_table_drop_key() {
         .unwrap_err();
     TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
         .parse_sql_statements("ALTER TABLE t DROP KEY idx_c")
+        .unwrap_err();
+}
+
+#[test]
+fn alter_table_rename_without_to() {
+    for sql in [
+        "ALTER TABLE t RENAME t2",
+        "ALTER TABLE t RENAME d.t2",
+        "ALTER TABLE t RENAME TO t2",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    match singlestore().verified_stmt("ALTER TABLE t RENAME t2") {
+        Statement::AlterTable(AlterTable { operations, .. }) => assert!(matches!(
+            &operations[0],
+            AlterTableOperation::RenameTable {
+                table_name: RenameTableNameKind::Bare(_)
+            }
+        )),
+        other => panic!("expected ALTER TABLE, got {other:?}"),
+    }
+    singlestore()
+        .parse_sql_statements("ALTER TABLE t RENAME")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("ALTER TABLE t RENAME t2")
         .unwrap_err();
 }
