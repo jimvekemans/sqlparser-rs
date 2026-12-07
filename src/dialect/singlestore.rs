@@ -1653,6 +1653,10 @@ fn maybe_parse_assignment_target(
             Token::Mod => ProceduralAssignmentOperator::ModEq,
             _ => return parser.expected("an assignment operator", token),
         };
+        // `x + = 1` is no assignment: the two characters must touch.
+        if parser.peek_token_no_skip().token != Token::Eq {
+            return parser.expected("an assignment operator", token);
+        }
         parser.expect_token(&Token::Eq)?;
         Ok((target, operator))
     })
