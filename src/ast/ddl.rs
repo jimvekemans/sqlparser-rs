@@ -421,7 +421,7 @@ pub enum AlterTableOperation {
         old_name: Ident,
         /// New column name.
         new_name: Ident,
-        /// New data type for the column.
+        /// New data type for the column; `Unspecified` where only the name changes.
         data_type: DataType,
         /// Column options to apply after the change.
         options: Vec<ColumnOption>,
@@ -1094,7 +1094,10 @@ impl fmt::Display for AlterTableOperation {
                 options,
                 column_position,
             } => {
-                write!(f, "CHANGE COLUMN {old_name} {new_name} {data_type}")?;
+                write!(f, "CHANGE COLUMN {old_name} {new_name}")?;
+                if *data_type != DataType::Unspecified {
+                    write!(f, " {data_type}")?;
+                }
                 if !options.is_empty() {
                     write!(f, " {}", display_separated(options, " "))?;
                 }
