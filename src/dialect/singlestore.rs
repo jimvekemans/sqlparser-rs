@@ -274,7 +274,7 @@ impl Dialect for SingleStoreDialect {
     fn is_column_alias(&self, kw: &Keyword, parser: &mut Parser) -> bool {
         match kw {
             Keyword::ON | Keyword::OPTION => false,
-            Keyword::CLUSTER => true,
+            Keyword::CLUSTER | Keyword::END => true,
             _ => MYSQL.is_column_alias(kw, parser),
         }
     }
