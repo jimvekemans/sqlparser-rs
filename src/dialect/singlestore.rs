@@ -351,6 +351,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_update_of_several_tables(&self) -> bool {
+        true
+    }
+
     fn supports_lock_in_share_mode(&self) -> bool {
         true
     }

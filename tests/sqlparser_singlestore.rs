@@ -25,7 +25,8 @@ use sqlparser::ast::{
     LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, LockType, OnInsert,
     OptimizeMode, OrderBySort, PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget,
     QueryInto, SelectItem, SetExpr, Setting, ShowCreateObject, SingleStoreKey, SingleStoreLoadData,
-    SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
+    SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, UpdateTableFromKind, Value,
+    WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3809,5 +3810,29 @@ fn end_as_a_column_alias() {
         .unwrap_err();
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("SELECT CASE WHEN a = 1 THEN 2 END end FROM s")
+        .unwrap_err();
+}
+
+#[test]
+fn update_of_several_tables() {
+    for sql in [
+        "UPDATE s, r SET s.b = r.v WHERE r.k = s.a",
+        "UPDATE s AS x, r, t SET x.b = r.v WHERE r.k = x.a AND t.id = r.k",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    match singlestore().verified_stmt("UPDATE s, r SET s.b = r.v") {
+        Statement::Update(update) => match update.from {
+            Some(UpdateTableFromKind::AfterTable(tables)) => assert_eq!(tables.len(), 1),
+            other => panic!("expected more tables, got {other:?}"),
+        },
+        other => panic!("expected UPDATE, got {other:?}"),
+    }
+
+    for sql in ["UPDATE s, SET s.b = 1", "UPDATE s, r FROM t SET s.b = 1"] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
+        .parse_sql_statements("UPDATE s, r SET s.b = r.v")
         .unwrap_err();
 }
