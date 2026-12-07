@@ -1304,6 +1304,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the element type of `ARRAY(<type>)` may be followed by `NULL`, as in
+    /// `ARRAY(TEXT NULL)`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/procedural-sql-reference/array/)
+    fn supports_array_element_null(&self) -> bool {
+        false
+    }
+
     /// Returns true if this dialect supports `NOT NULL` on an element type in
     /// an `ARRAY(element_type)` definition.
     fn supports_array_element_not_null(&self) -> bool {

@@ -364,6 +364,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_array_element_null(&self) -> bool {
+        true
+    }
+
     fn supports_array_element_not_null(&self) -> bool {
         true
     }

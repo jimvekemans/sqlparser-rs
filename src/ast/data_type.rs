@@ -810,6 +810,7 @@ impl fmt::Display for DataType {
                 ArrayElemTypeDef::ParenthesisNotNull(t) => {
                     write!(f, "ARRAY({t} NOT NULL)")
                 }
+                ArrayElemTypeDef::ParenthesisNull(t) => write!(f, "ARRAY({t} NULL)"),
                 ArrayElemTypeDef::Qualified(t, None) => write!(f, "{t} ARRAY"),
                 ArrayElemTypeDef::Qualified(t, Some(size)) => write!(f, "{t} ARRAY[{size}]"),
             },
@@ -1284,6 +1285,8 @@ pub enum ArrayElemTypeDef {
     Parenthesis(Box<DataType>),
     /// Parenthesis style with a non-null element constraint, e.g. `ARRAY(INT NOT NULL)`.
     ParenthesisNotNull(Box<DataType>),
+    /// Parenthesis style with elements that may be null, e.g. `ARRAY(TEXT NULL)`.
+    ParenthesisNull(Box<DataType>),
     /// Qualified by a data type and optional size, e.g. `INT ARRAY` or `INT ARRAY[4]`.
     Qualified(Box<DataType>, Option<u64>),
 }

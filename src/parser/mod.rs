@@ -14751,10 +14751,17 @@ impl<'a> Parser<'a> {
                             let internal_type = self.parse_data_type()?;
                             let not_null = self.dialect.supports_array_element_not_null()
                                 && self.parse_keywords(&[Keyword::NOT, Keyword::NULL]);
+                            let null = !not_null
+                                && self.dialect.supports_array_element_null()
+                                && self.parse_keyword(Keyword::NULL);
                             self.expect_token(&Token::RParen)?;
 
                             if not_null {
                                 Ok(DataType::Array(ArrayElemTypeDef::ParenthesisNotNull(
+                                    Box::new(internal_type),
+                                )))
+                            } else if null {
+                                Ok(DataType::Array(ArrayElemTypeDef::ParenthesisNull(
                                     Box::new(internal_type),
                                 )))
                             } else {

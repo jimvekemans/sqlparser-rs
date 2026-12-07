@@ -30,6 +30,7 @@ use sqlparser::ast::{
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
     dialect_from_str, Dialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SingleStoreDialect,
+    SnowflakeDialect,
 };
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::Token;
@@ -3066,13 +3067,6 @@ fn truncated_procedures_never_panic() {
 }
 
 #[test]
-#[ignore = "valid on SingleStore: statement forms that are not implemented"]
-fn statements_not_implemented() {
-    let sql = "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s";
-    singlestore().parse_sql_statements(sql).expect(sql);
-}
-
-#[test]
 #[ignore = "syntax errors on SingleStore that the parser accepts"]
 fn engine_syntax_errors_the_parser_accepts() {
     for sql in [
@@ -3721,5 +3715,34 @@ fn show_create_aggregate() {
         .unwrap_err();
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("SHOW CREATE AGGREGATE agg_sum")
+        .unwrap_err();
+}
+
+#[test]
+fn array_element_null() {
+    for sql in [
+        "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s",
+        "SELECT SPLIT(a, '-') :> ARRAY(INT NULL) FROM s",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE a ARRAY(INT NULL) = CREATE_ARRAY(2); BEGIN END",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    let select = singlestore().verified_only_select("SELECT a :> ARRAY(TEXT NULL) FROM s");
+    match &select.projection[0] {
+        SelectItem::UnnamedExpr(Expr::Cast { data_type, .. }) => assert_eq!(
+            *data_type,
+            DataType::Array(ArrayElemTypeDef::ParenthesisNull(Box::new(DataType::Text)))
+        ),
+        other => panic!("expected a cast, got {other:?}"),
+    }
+
+    for sql in [
+        "SELECT a :> ARRAY(TEXT NULL NULL) FROM s",
+        "SELECT a :> ARRAY(TEXT NOT NULL NULL) FROM s",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    TestedDialects::new(vec![Box::new(SnowflakeDialect {})])
+        .parse_sql_statements("SELECT CAST(a AS ARRAY(TEXT NULL))")
         .unwrap_err();
 }
