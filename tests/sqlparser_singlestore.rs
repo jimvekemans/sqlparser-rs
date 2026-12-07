@@ -3746,3 +3746,27 @@ fn array_element_null() {
         .parse_sql_statements("SELECT CAST(a AS ARRAY(TEXT NULL))")
         .unwrap_err();
 }
+
+#[test]
+fn mod_operator() {
+    singlestore().one_statement_parses_to("SELECT a MOD 2 FROM s", "SELECT a % 2 FROM s");
+    singlestore().one_statement_parses_to(
+        "SELECT a + b MOD 3 * 2, MOD(a, 2) FROM s",
+        "SELECT a + b % 3 * 2, MOD(a, 2) FROM s",
+    );
+    let select = singlestore().verified_only_select("SELECT a + b % 3 FROM s");
+    assert!(matches!(
+        select.projection[0],
+        SelectItem::UnnamedExpr(Expr::BinaryOp {
+            op: BinaryOperator::Plus,
+            ..
+        })
+    ));
+
+    singlestore()
+        .parse_sql_statements("SELECT a MOD")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("SELECT a MOD 2 FROM s")
+        .unwrap_err();
+}
