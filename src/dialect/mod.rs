@@ -1571,6 +1571,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `SET` may assign with `:=`, as in `SET @v := 1`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/operational-commands/set/)
+    fn supports_set_colon_equals(&self) -> bool {
+        false
+    }
+
     /// Returns true if `DROP TABLES` may stand for `DROP TABLE`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/drop-table/)

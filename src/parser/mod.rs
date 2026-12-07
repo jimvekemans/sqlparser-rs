@@ -17690,7 +17690,10 @@ impl<'a> Parser<'a> {
             self.parse_object_name(false)?
         };
 
-        if !(self.consume_token(&Token::Eq) || self.parse_keyword(Keyword::TO)) {
+        if !(self.consume_token(&Token::Eq)
+            || self.parse_keyword(Keyword::TO)
+            || (self.dialect.supports_set_colon_equals() && self.consume_token(&Token::Assignment)))
+        {
             return self.expected_ref("assignment operator", self.peek_token_ref());
         }
 

@@ -351,6 +351,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_set_colon_equals(&self) -> bool {
+        true
+    }
+
     fn supports_drop_tables_keyword(&self) -> bool {
         true
     }
