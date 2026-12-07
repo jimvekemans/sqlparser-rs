@@ -1187,6 +1187,7 @@ fn parse_drop_and_comment_collation_ast() {
             purge: false,
             temporary: false,
             table: None,
+            force: false,
         }
     );
 
@@ -1201,6 +1202,7 @@ fn parse_drop_and_comment_collation_ast() {
             purge: false,
             temporary: false,
             table: None,
+            force: false,
         }
     );
 

@@ -1563,6 +1563,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `DROP TABLE` and `DROP DATABASE` may end with `FORCE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/drop-table/)
+    fn supports_drop_force(&self) -> bool {
+        false
+    }
+
     /// Returns true if `CREATE DATABASE` takes `PARTITIONS [=] <n>`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-database/)

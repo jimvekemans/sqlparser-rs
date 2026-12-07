@@ -3069,7 +3069,6 @@ fn truncated_procedures_never_panic() {
 #[ignore = "valid on SingleStore: statement forms that are not implemented"]
 fn statements_not_implemented() {
     for sql in [
-        "DROP TABLE IF EXISTS t FORCE",
         "SHOW CREATE AGGREGATE agg1",
         "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s",
     ] {
@@ -3682,5 +3681,27 @@ fn analyze_table_histograms() {
     }
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("ANALYZE TABLE s DROP")
+        .unwrap_err();
+}
+
+#[test]
+fn drop_force() {
+    for sql in [
+        "DROP TABLE t FORCE",
+        "DROP TABLE IF EXISTS t FORCE",
+        "DROP DATABASE IF EXISTS d FORCE",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    match singlestore().verified_stmt("DROP TABLE t FORCE") {
+        Statement::Drop { force, .. } => assert!(force),
+        other => panic!("expected DROP, got {other:?}"),
+    }
+
+    for sql in ["DROP VIEW v FORCE", "DROP TABLE t FORCE FORCE"] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("DROP TABLE t FORCE")
         .unwrap_err();
 }

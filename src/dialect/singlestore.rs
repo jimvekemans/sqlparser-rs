@@ -336,6 +336,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_drop_force(&self) -> bool {
+        true
+    }
+
     fn supports_create_database_partitions(&self) -> bool {
         true
     }

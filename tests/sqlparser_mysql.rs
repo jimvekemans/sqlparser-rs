@@ -4852,6 +4852,7 @@ fn parse_drop_index() {
             purge,
             temporary,
             table,
+            force: _,
         } => {
             assert!(!if_exists);
             assert_eq!(ObjectType::Index, object_type);
