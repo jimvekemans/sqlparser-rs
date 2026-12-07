@@ -8692,6 +8692,9 @@ impl<'a> Parser<'a> {
                 loc
             );
         }
+        let force = matches!(object_type, ObjectType::Table | ObjectType::Database)
+            && self.dialect.supports_drop_force()
+            && self.parse_keyword(Keyword::FORCE);
         Ok(Statement::Drop {
             object_type,
             if_exists,
@@ -8701,6 +8704,7 @@ impl<'a> Parser<'a> {
             purge,
             temporary,
             table,
+            force,
         })
     }
 

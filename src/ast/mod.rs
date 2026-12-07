@@ -4332,6 +4332,10 @@ pub enum Statement {
         /// MySQL-specific drop index syntax, which requires table specification
         /// See <https://dev.mysql.com/doc/refman/8.4/en/drop-index.html>
         table: Option<ObjectName>,
+        /// Whether `FORCE` ends the statement.
+        ///
+        /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/drop-table/)
+        force: bool,
     },
     /// ```sql
     /// DROP FUNCTION
@@ -6135,6 +6139,7 @@ impl fmt::Display for Statement {
                 purge,
                 temporary,
                 table,
+                force,
             } => {
                 write!(
                     f,
@@ -6150,6 +6155,9 @@ impl fmt::Display for Statement {
                 if let Some(table_name) = table.as_ref() {
                     write!(f, " ON {table_name}")?;
                 };
+                if *force {
+                    write!(f, " FORCE")?;
+                }
                 Ok(())
             }
             Statement::DropFunction(drop_function) => write!(f, "{drop_function}"),
