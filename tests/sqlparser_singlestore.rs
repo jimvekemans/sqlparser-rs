@@ -3089,7 +3089,6 @@ fn engine_syntax_errors_the_parser_accepts() {
         "CREATE PIPELINE p AS LOAD DATA FS '/x' INTO TABLE t MAX_ERRORS 5",
         "CALL p2",
         "CREATE OR REPLACE PROCEDURE pp() AS DECLARE e EXCEPTION; BEGIN RAISE e; END",
-        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x + = 1; END",
         "SELECT CAST(a AS ARRAY(TEXT)) FROM s",
     ] {
         singlestore().parse_sql_statements(sql).unwrap_err();
@@ -4003,4 +4002,16 @@ fn set_character_set() {
     TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
         .parse_sql_statements("SET CHARSET utf8mb4")
         .unwrap_err();
+}
+
+#[test]
+fn compound_assignment_operators_are_one_word() {
+    for sql in [
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x + = 1; END",
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x - = 1; END",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    singlestore()
+        .verified_stmt("CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x += 1; END");
 }
