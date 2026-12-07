@@ -3941,3 +3941,11 @@ fn alter_table_rename_without_to() {
         .parse_sql_statements("ALTER TABLE t RENAME t2")
         .unwrap_err();
 }
+
+#[test]
+fn alter_table_engine() {
+    singlestore().verified_stmt("ALTER TABLE t ENGINE = rowstore");
+    singlestore()
+        .parse_sql_statements("ALTER TABLE t ENGINE =")
+        .unwrap_err();
+}

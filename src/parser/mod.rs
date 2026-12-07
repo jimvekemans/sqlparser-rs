@@ -12414,6 +12414,7 @@ impl<'a> Parser<'a> {
                     Keyword::BACKGROUND_MERGER,
                     Keyword::COMPRESSION,
                     Keyword::COMMENT,
+                    Keyword::ENGINE,
                 ])
                 .is_some()
         {
