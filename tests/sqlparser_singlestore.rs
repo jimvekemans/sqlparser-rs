@@ -3794,3 +3794,20 @@ fn lock_in_share_mode() {
         .parse_sql_statements("SELECT a FROM s LOCK IN SHARE MODE")
         .unwrap_err();
 }
+
+#[test]
+fn end_as_a_column_alias() {
+    singlestore().one_statement_parses_to(
+        "SELECT CASE WHEN a = 1 THEN 2 END end FROM s",
+        "SELECT CASE WHEN a = 1 THEN 2 END AS end FROM s",
+    );
+    singlestore().verified_stmt(
+        "CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 0; BEGIN CASE x WHEN 0 THEN x = 1; ELSE x = 2; END CASE; ECHO SELECT x AS end; END",
+    );
+    singlestore()
+        .parse_sql_statements("SELECT CASE WHEN a = 1 THEN 2 END END END FROM s")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("SELECT CASE WHEN a = 1 THEN 2 END end FROM s")
+        .unwrap_err();
+}
