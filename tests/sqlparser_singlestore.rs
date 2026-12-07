@@ -20,12 +20,12 @@
 use sqlparser::ast::{
     AlterPipelineOperation, AlterTable, AlterTableOperation, AlterTableType, ArrayElemTypeDef,
     BinaryOperator, CastKind, ColumnOption, CreatePipeline, CreateTable, CreateTableOptions,
-    DataType, Expr, Ident, IndexOption, IndexType, JoinOperator, JsonKeyAccessKind, LoadDataColumn,
-    LoadDataCompression, LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource,
-    LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption,
-    PipelineSetting, PipelineStatement, PipelineTarget, QueryInto, SelectItem, SetExpr, Setting,
-    SingleStoreKey, SingleStoreLoadData, SkipErrorKind, SqlOption, Statement, TableConstraint,
-    TableFactor, Value, WarmBlobCacheTarget,
+    DataType, DescribeAlias, Expr, Ident, IndexOption, IndexType, JoinOperator, JsonKeyAccessKind,
+    LoadDataColumn, LoadDataCompression, LoadDataErrorMode, LoadDataFormat, LoadDataPath,
+    LoadDataSource, LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode, OrderBySort,
+    PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto, SelectItem,
+    SetExpr, Setting, SingleStoreKey, SingleStoreLoadData, SkipErrorKind, SqlOption, Statement,
+    TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3072,7 +3072,6 @@ fn statements_not_implemented() {
         "ANALYZE TABLE s COLUMNS a, b ENABLE",
         "DROP TABLE IF EXISTS t FORCE",
         "CREATE DATABASE IF NOT EXISTS d PARTITIONS 2",
-        "PROFILE SELECT a FROM s",
         "SHOW CREATE AGGREGATE agg1",
         "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s",
     ] {
@@ -3589,5 +3588,36 @@ fn into_after_the_query() {
 
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("SELECT a FROM s INTO @v")
+        .unwrap_err();
+}
+
+#[test]
+fn profile() {
+    for sql in [
+        "PROFILE SELECT a FROM s WHERE a = 1",
+        "PROFILE SELECT s.a, r.v FROM s JOIN r ON r.k = s.a",
+        "PROFILE WITH x AS (SELECT a FROM s) SELECT * FROM x",
+        "PROFILE UPDATE s SET c = c + 1 WHERE a = 8",
+        "PROFILE DELETE FROM s WHERE a = 8",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    match singlestore().verified_stmt("PROFILE SELECT 1") {
+        Statement::Explain {
+            describe_alias,
+            statement,
+            ..
+        } => {
+            assert_eq!(describe_alias, DescribeAlias::Profile);
+            assert!(matches!(*statement, Statement::Query(_)));
+        }
+        other => panic!("expected a profile, got {other:?}"),
+    }
+
+    for sql in ["PROFILE", "PROFILE SELECT FROM s"] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("PROFILE SELECT 1")
         .unwrap_err();
 }

@@ -9201,6 +9201,10 @@ pub enum DescribeAlias {
     Explain,
     /// `DESC` alias.
     Desc,
+    /// `PROFILE`, which runs the statement and keeps its profile.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/query-plan-operations/profile/)
+    Profile,
 }
 
 impl fmt::Display for DescribeAlias {
@@ -9210,6 +9214,7 @@ impl fmt::Display for DescribeAlias {
             Describe => "DESCRIBE",
             Explain => "EXPLAIN",
             Desc => "DESC",
+            Profile => "PROFILE",
         })
     }
 }
