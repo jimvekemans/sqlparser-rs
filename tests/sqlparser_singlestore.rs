@@ -3960,3 +3960,21 @@ fn drop_tables() {
         .parse_sql_statements("DROP TABLES t")
         .unwrap_err();
 }
+
+#[test]
+fn create_routine_deterministic() {
+    singlestore()
+        .verified_stmt("CREATE FUNCTION f() RETURNS INT DETERMINISTIC AS BEGIN RETURN 1; END");
+    assert!(
+        create_routine("CREATE FUNCTION f() RETURNS INT DETERMINISTIC AS BEGIN RETURN 1; END")
+            .deterministic
+    );
+    assert!(
+        !create_routine("CREATE FUNCTION f() RETURNS INT AS BEGIN RETURN 1; END").deterministic
+    );
+    singlestore()
+        .parse_sql_statements(
+            "CREATE FUNCTION f() RETURNS INT DETERMINISTIC DETERMINISTIC AS BEGIN RETURN 1; END",
+        )
+        .unwrap_err();
+}
