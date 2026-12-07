@@ -4384,6 +4384,9 @@ pub enum UpdateTableFromKind {
     /// Update Statement where the 'FROM' clause is after the 'SET' keyword (Which is the standard way)
     /// For Example: `UPDATE SET t1.name='aaa' FROM t1`
     AfterSet(Vec<TableWithJoins>),
+    /// More tables after the first, separated by commas, before `SET`
+    /// For Example: `UPDATE t1, t2 SET t1.name = t2.name`
+    AfterTable(Vec<TableWithJoins>),
 }
 
 /// Defines the options for an XmlTable column: Named or ForOrdinality

@@ -2647,6 +2647,7 @@ impl Spanned for UpdateTableFromKind {
         let from = match self {
             UpdateTableFromKind::BeforeSet(from) => from,
             UpdateTableFromKind::AfterSet(from) => from,
+            UpdateTableFromKind::AfterTable(from) => from,
         };
         union_spans(from.iter().map(|t| t.span()))
     }

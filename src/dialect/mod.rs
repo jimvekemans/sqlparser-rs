@@ -1571,6 +1571,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `UPDATE` may name several tables, separated by commas, before `SET`,
+    /// as in `UPDATE t1, t2 SET t1.a = t2.a WHERE t1.id = t2.id`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/update/)
+    fn supports_update_of_several_tables(&self) -> bool {
+        false
+    }
+
     /// Returns true if a query may end with `LOCK IN SHARE MODE`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/select/)

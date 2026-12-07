@@ -474,6 +474,9 @@ impl Display for Update {
             f.write_str(" ")?;
         }
         self.table.fmt(f)?;
+        if let Some(UpdateTableFromKind::AfterTable(tables)) = &self.from {
+            write!(f, ", {}", display_comma_separated(tables))?;
+        }
         if let Some(on_cluster) = &self.on_cluster {
             write!(f, " ON CLUSTER {on_cluster}")?;
         }

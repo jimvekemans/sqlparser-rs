@@ -21016,8 +21016,19 @@ impl<'a> Parser<'a> {
         let optimizer_hints = self.maybe_parse_optimizer_hints()?;
         let or = self.parse_conflict_clause();
         let table = self.parse_table_and_joins()?;
+        let more_tables = if self.dialect.supports_update_of_several_tables()
+            && self.consume_token(&Token::Comma)
+        {
+            Some(UpdateTableFromKind::AfterTable(
+                self.parse_comma_separated(Parser::parse_table_and_joins)?,
+            ))
+        } else {
+            None
+        };
         let on_cluster = self.parse_optional_on_cluster()?;
-        let from_before_set = if self.parse_keyword(Keyword::FROM) {
+        let from_before_set = if more_tables.is_some() {
+            more_tables
+        } else if self.parse_keyword(Keyword::FROM) {
             Some(UpdateTableFromKind::BeforeSet(
                 self.parse_table_with_joins()?,
             ))
