@@ -1647,6 +1647,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the dialect supports `SET CHARACTER SET <name>` and `SET CHARSET <name>`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/operational-commands/set/)
+    fn supports_set_character_set(&self) -> bool {
+        false
+    }
+
     /// Returns true if `SET` may assign with `:=`, as in `SET @v := 1`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/operational-commands/set/)
