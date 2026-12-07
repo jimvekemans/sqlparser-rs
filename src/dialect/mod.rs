@@ -1571,6 +1571,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if a query may end with `LOCK IN SHARE MODE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/select/)
+    fn supports_lock_in_share_mode(&self) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports `SHOW CREATE AGGREGATE <name>`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/show-commands/show-create-aggregate/)

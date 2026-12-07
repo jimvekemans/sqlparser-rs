@@ -16450,6 +16450,15 @@ impl<'a> Parser<'a> {
                     locks.push(self.parse_lock()?);
                 }
             }
+            if self.dialect.supports_lock_in_share_mode()
+                && self.parse_keywords(&[Keyword::LOCK, Keyword::IN, Keyword::SHARE, Keyword::MODE])
+            {
+                locks.push(LockClause {
+                    lock_type: LockType::ShareMode,
+                    of: None,
+                    nonblock: None,
+                });
+            }
 
             // Some databases (e.g. PostgreSQL) accept `LIMIT`/`OFFSET` after the
             // row-locking clause (`... FOR UPDATE SKIP LOCKED LIMIT 5`) as well
