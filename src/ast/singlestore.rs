@@ -888,3 +888,57 @@ impl fmt::Display for PipelineStatement {
         }
     }
 }
+
+/// `INTO` at the end of a query: variables, a file, or an export target.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum QueryInto {
+    /// `INTO @a, b`
+    Variables(Vec<Expr>),
+    /// `INTO OUTFILE '<path>' [FIELDS ...] [LINES ...]`
+    Outfile {
+        /// The file path.
+        path: String,
+        /// The delimited-file options.
+        options: LoadDataCsvOptions,
+    },
+    /// `INTO {FS | S3 | GCS | AZURE | HDFS | KAFKA} '<target>' ...` or `INTO LINK <name> '<path>'`
+    Export {
+        /// Where the rows go.
+        target: LoadDataSource,
+        /// The delimited-file options.
+        options: LoadDataCsvOptions,
+        /// Whether `FORMAT PARQUET` was specified.
+        parquet: bool,
+        /// `WITH COMPRESSION [GZIP]`; `Some(true)` when `GZIP` was written.
+        compression: Option<bool>,
+    },
+}
+
+impl fmt::Display for QueryInto {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Variables(variables) => {
+                write!(f, "INTO {}", display_comma_separated(variables))
+            }
+            Self::Outfile { path, options } => write!(f, "INTO OUTFILE {}{options}", quoted(path)),
+            Self::Export {
+                target,
+                options,
+                parquet,
+                compression,
+            } => {
+                write!(f, "INTO {target}{options}")?;
+                if *parquet {
+                    write!(f, " FORMAT PARQUET")?;
+                }
+                match compression {
+                    Some(true) => write!(f, " WITH COMPRESSION GZIP"),
+                    Some(false) => write!(f, " WITH COMPRESSION"),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+}

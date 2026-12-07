@@ -146,6 +146,7 @@ fn parse_create_procedure() {
                     settings: None,
                     format_clause: None,
                     pipe_operators: vec![],
+                    into: None,
                     options: vec![],
                     body: Box::new(SetExpr::Select(Box::new(Select {
                         select_token: AttachedToken::empty(),
@@ -1379,6 +1380,7 @@ fn parse_substring_in_select() {
                     settings: None,
                     format_clause: None,
                     pipe_operators: vec![],
+                    into: None,
                     options: vec![],
                 }),
                 query
@@ -1485,6 +1487,7 @@ fn parse_mssql_declare() {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
 
                 body: Box::new(SetExpr::Select(Box::new(Select {

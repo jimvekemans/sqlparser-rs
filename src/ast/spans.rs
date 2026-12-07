@@ -128,6 +128,7 @@ impl Spanned for Query {
             settings: _,       // todo, clickhouse specific
             format_clause: _,  // todo, clickhouse specific
             pipe_operators: _, // todo bigquery specific
+            into: _,           // todo, singlestore specific
             options,
         } = self;
 

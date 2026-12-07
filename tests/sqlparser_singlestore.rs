@@ -23,7 +23,7 @@ use sqlparser::ast::{
     DataType, Expr, Ident, IndexOption, IndexType, JoinOperator, JsonKeyAccessKind, LoadDataColumn,
     LoadDataCompression, LoadDataErrorMode, LoadDataFormat, LoadDataPath, LoadDataSource,
     LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode, OrderBySort, PipelineOption,
-    PipelineSetting, PipelineStatement, PipelineTarget, SelectItem, SetExpr, Setting,
+    PipelineSetting, PipelineStatement, PipelineTarget, QueryInto, SelectItem, SetExpr, Setting,
     SingleStoreKey, SingleStoreLoadData, SkipErrorKind, SqlOption, Statement, TableConstraint,
     TableFactor, Value, WarmBlobCacheTarget,
 };
@@ -3069,10 +3069,6 @@ fn truncated_procedures_never_panic() {
 #[ignore = "valid on SingleStore: statement forms that are not implemented"]
 fn statements_not_implemented() {
     for sql in [
-        "SELECT a FROM s INTO @v",
-        "SELECT a FROM s INTO OUTFILE '/x.csv' FIELDS TERMINATED BY ','",
-        "SELECT a FROM s ORDER BY a LIMIT 1 INTO OUTFILE '/x.csv'",
-        "SELECT a FROM s INTO FS '/x.csv'",
         "ANALYZE TABLE s COLUMNS a, b ENABLE",
         "DROP TABLE IF EXISTS t FORCE",
         "CREATE DATABASE IF NOT EXISTS d PARTITIONS 2",
@@ -3533,5 +3529,65 @@ fn repeated_select_distinct() {
 
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("SELECT DISTINCT DISTINCT a FROM t")
+        .unwrap_err();
+}
+
+#[test]
+fn into_after_the_query() {
+    for sql in [
+        "SELECT a FROM s INTO @v",
+        "SELECT a, b FROM s WHERE a = 1 INTO @v, @w",
+        "SELECT a FROM s ORDER BY a LIMIT 1 INTO @v",
+        "SELECT a FROM s LIMIT 1 FOR UPDATE INTO @v",
+        "SELECT a FROM s INTO @v OPTION (resource_pool = default_pool)",
+        "SELECT a FROM s UNION ALL SELECT b FROM t INTO @v",
+        "SELECT a FROM s INTO x",
+        "SELECT a FROM s INTO OUTFILE '/x.csv'",
+        "SELECT a FROM s INTO OUTFILE '/x.csv' FIELDS TERMINATED BY ',' ENCLOSED BY '\"' LINES TERMINATED BY '\\n'",
+        "SELECT a FROM s INTO FS '/x.csv'",
+        "SELECT a FROM s INTO S3 'bucket/x' CONFIG '{}' CREDENTIALS '{}' FORMAT PARQUET WITH COMPRESSION",
+        "SELECT a FROM s INTO GCS 'bucket/x' CONFIG '{}' CREDENTIALS '{}'",
+        "SELECT a FROM s INTO AZURE 'container/x' CREDENTIALS '{}' WITH COMPRESSION GZIP",
+        "SELECT a FROM s INTO HDFS 'hdfs://h:8020/x'",
+        "SELECT a FROM s INTO KAFKA 'host:9092/topic' FIELDS TERMINATED BY ','",
+        "SELECT a FROM s INTO LINK lk 'backups/x'",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+
+    let query = singlestore().verified_query("SELECT a FROM s INTO s3");
+    assert_eq!(
+        query.into,
+        Some(QueryInto::Variables(vec![Expr::Identifier(Ident::new(
+            "s3"
+        ))]))
+    );
+    match singlestore()
+        .verified_query("SELECT a FROM s ORDER BY a INTO FS '/x'")
+        .into
+    {
+        Some(QueryInto::Export {
+            target: LoadDataSource::Cloud { kind, location, .. },
+            ..
+        }) => {
+            assert_eq!(kind, LoadDataSourceKind::Fs);
+            assert_eq!(location, "/x");
+        }
+        other => panic!("expected an export, got {other:?}"),
+    }
+
+    for sql in [
+        "SELECT a FROM s INTO",
+        "SELECT a FROM s INTO OUTFILE",
+        "SELECT a FROM s INTO @v LIMIT 1",
+        "SELECT a FROM s INTO @v FOR UPDATE",
+        "SELECT a FROM s OPTION (resource_pool = default_pool) INTO @v",
+        "SELECT a FROM s INTO S3 'bucket/x' FORMAT",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("SELECT a FROM s INTO @v")
         .unwrap_err();
 }
