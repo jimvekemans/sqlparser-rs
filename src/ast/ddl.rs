@@ -144,6 +144,15 @@ pub enum AlterTableOperation {
         /// MySQL `ALTER TABLE` only  [FIRST | AFTER column_name]
         column_position: Option<MySQLColumnPosition>,
     },
+    /// `ADD [COLUMN] (<column_def>, ...)`
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/)
+    AddColumns {
+        /// `[COLUMN]`.
+        column_keyword: bool,
+        /// The columns in parentheses.
+        column_defs: Vec<ColumnDef>,
+    },
     /// `ADD PROJECTION [IF NOT EXISTS] name ( SELECT <COLUMN LIST EXPR> [GROUP BY] [ORDER BY])`
     ///
     /// Note: this is a ClickHouse-specific operation.
@@ -855,6 +864,16 @@ impl fmt::Display for AlterTableOperation {
                     write!(f, " NOT VALID")?;
                 }
                 Ok(())
+            }
+            AlterTableOperation::AddColumns {
+                column_keyword,
+                column_defs,
+            } => {
+                write!(f, "ADD")?;
+                if *column_keyword {
+                    write!(f, " COLUMN")?;
+                }
+                write!(f, " ({})", display_comma_separated(column_defs))
             }
             AlterTableOperation::AddColumn {
                 column_keyword,

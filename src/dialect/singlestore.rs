@@ -351,6 +351,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_add_column_list(&self) -> bool {
+        true
+    }
+
     fn supports_charset_column_option(&self) -> bool {
         true
     }
