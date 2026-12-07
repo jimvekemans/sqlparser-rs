@@ -1571,6 +1571,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `ALTER TABLE ... CHANGE <old> <new>` may leave out the type, which
+    /// renames the column only.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/)
+    fn supports_change_column_without_type(&self) -> bool {
+        false
+    }
+
     /// Returns true if `ALTER TABLE` may add several columns in parentheses, as in
     /// `ALTER TABLE t ADD (a INT, b INT)`.
     ///

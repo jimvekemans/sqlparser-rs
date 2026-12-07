@@ -3875,3 +3875,28 @@ fn alter_table_add_column_list() {
         .parse_sql_statements("ALTER TABLE t ADD (a INT, b INT)")
         .unwrap_err();
 }
+
+#[test]
+fn alter_table_change_column_name_only() {
+    singlestore().one_statement_parses_to(
+        "ALTER TABLE t CHANGE c c_renamed",
+        "ALTER TABLE t CHANGE COLUMN c c_renamed",
+    );
+    singlestore().verified_stmt("ALTER TABLE t CHANGE COLUMN c c_renamed, ADD COLUMN d INT");
+    singlestore().verified_stmt("ALTER TABLE t CHANGE COLUMN c c_other INT");
+    match singlestore().verified_stmt("ALTER TABLE t CHANGE COLUMN a b") {
+        Statement::AlterTable(AlterTable { operations, .. }) => match &operations[0] {
+            AlterTableOperation::ChangeColumn { data_type, .. } => {
+                assert_eq!(*data_type, DataType::Unspecified)
+            }
+            other => panic!("expected CHANGE, got {other:?}"),
+        },
+        other => panic!("expected ALTER TABLE, got {other:?}"),
+    }
+    singlestore()
+        .parse_sql_statements("ALTER TABLE t CHANGE c")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("ALTER TABLE t CHANGE c c_renamed")
+        .unwrap_err();
+}

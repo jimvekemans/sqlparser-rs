@@ -12159,7 +12159,16 @@ impl<'a> Parser<'a> {
             let _ = self.parse_keyword(Keyword::COLUMN); // [ COLUMN ]
             let old_name = self.parse_identifier()?;
             let new_name = self.parse_identifier()?;
-            let data_type = self.parse_data_type()?;
+            let rename_only = self.dialect.supports_change_column_without_type()
+                && matches!(
+                    self.peek_token_ref().token,
+                    Token::EOF | Token::Comma | Token::SemiColon
+                );
+            let data_type = if rename_only {
+                DataType::Unspecified
+            } else {
+                self.parse_data_type()?
+            };
             let mut options = vec![];
             while let Some(option) = self.parse_optional_column_option()? {
                 options.push(option);
