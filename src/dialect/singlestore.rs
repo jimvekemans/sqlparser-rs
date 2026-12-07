@@ -351,6 +351,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_charset_column_option(&self) -> bool {
+        true
+    }
+
     fn supports_update_of_several_tables(&self) -> bool {
         true
     }
