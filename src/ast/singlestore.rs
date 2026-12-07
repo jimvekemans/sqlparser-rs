@@ -942,3 +942,35 @@ impl fmt::Display for QueryInto {
         }
     }
 }
+
+/// What `ANALYZE TABLE` does to a table's histograms.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum AnalyzeHistograms {
+    /// `COLUMNS {<column>, ... | ALL} {ENABLE | DISABLE}`; no columns stands for `ALL`.
+    Columns {
+        /// The columns named.
+        columns: Vec<Ident>,
+        /// `ENABLE` (true) or `DISABLE` (false).
+        enable: bool,
+    },
+    /// `DROP`
+    Drop,
+}
+
+impl fmt::Display for AnalyzeHistograms {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Columns { columns, enable } => {
+                if columns.is_empty() {
+                    write!(f, "COLUMNS ALL")?;
+                } else {
+                    write!(f, "COLUMNS {}", display_comma_separated(columns))?;
+                }
+                f.write_str(if *enable { " ENABLE" } else { " DISABLE" })
+            }
+            Self::Drop => f.write_str("DROP"),
+        }
+    }
+}
