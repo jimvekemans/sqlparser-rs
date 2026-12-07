@@ -3991,3 +3991,16 @@ fn set_with_colon_equals() {
         .parse_sql_statements("SET y := 1")
         .unwrap_err();
 }
+
+#[test]
+fn set_character_set() {
+    for sql in ["SET CHARACTER SET utf8mb4", "SET CHARSET utf8mb4"] {
+        singlestore().verified_stmt(sql);
+    }
+    for sql in ["SET CHARSET", "SET CHARACTER SET"] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
+        .parse_sql_statements("SET CHARSET utf8mb4")
+        .unwrap_err();
+}

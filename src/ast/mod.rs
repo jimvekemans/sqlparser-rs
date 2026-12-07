@@ -3545,6 +3545,17 @@ pub enum Set {
     /// Note: this is a MySQL-specific statement.
     SetNamesDefault {},
     /// ```sql
+    /// SET {CHARACTER SET | CHARSET} charset_name
+    /// ```
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/operational-commands/set/)
+    SetCharacterSet {
+        /// Character set name to set.
+        charset_name: Ident,
+        /// Whether it was written `CHARSET`.
+        charset_keyword: bool,
+    },
+    /// ```sql
     /// SET TRANSACTION ...
     /// ```
     SetTransaction {
@@ -3619,6 +3630,17 @@ impl Display for Set {
                 };
 
                 Ok(())
+            }
+            Self::SetCharacterSet {
+                charset_name,
+                charset_keyword,
+            } => {
+                let keyword = if *charset_keyword {
+                    "CHARSET"
+                } else {
+                    "CHARACTER SET"
+                };
+                write!(f, "SET {keyword} {charset_name}")
             }
             Self::SetNamesDefault {} => {
                 f.write_str("SET NAMES DEFAULT")?;

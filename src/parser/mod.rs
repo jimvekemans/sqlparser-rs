@@ -17758,6 +17758,16 @@ impl<'a> Parser<'a> {
                 collation_name,
             }
             .into());
+        } else if self.dialect.supports_set_character_set()
+            && (self.parse_keywords(&[Keyword::CHARACTER, Keyword::SET])
+                || self.peek_keyword(Keyword::CHARSET))
+        {
+            let charset_keyword = self.parse_keyword(Keyword::CHARSET);
+            return Ok(Set::SetCharacterSet {
+                charset_name: self.parse_identifier()?,
+                charset_keyword,
+            }
+            .into());
         } else if self.parse_keyword(Keyword::CHARACTERISTICS) {
             self.expect_keywords(&[Keyword::AS, Keyword::TRANSACTION])?;
             return Ok(Set::SetTransaction {

@@ -351,6 +351,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_set_character_set(&self) -> bool {
+        true
+    }
+
     fn supports_set_colon_equals(&self) -> bool {
         true
     }
