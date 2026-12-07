@@ -16327,6 +16327,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
             }
             .into())
@@ -16342,6 +16343,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
             }
             .into())
@@ -16357,6 +16359,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
             }
             .into())
@@ -16372,6 +16375,7 @@ impl<'a> Parser<'a> {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
             }
             .into())
@@ -16410,6 +16414,13 @@ impl<'a> Parser<'a> {
                 limit_clause = self.parse_optional_limit_clause()?;
             }
 
+            let into =
+                if self.dialect.supports_into_after_query() && self.parse_keyword(Keyword::INTO) {
+                    Some(crate::dialect::parse_query_into(self)?)
+                } else {
+                    None
+                };
+
             let options = if self.dialect.supports_query_option_clause()
                 && self.parse_keyword(Keyword::OPTION)
             {
@@ -16447,6 +16458,7 @@ impl<'a> Parser<'a> {
                 settings,
                 format_clause,
                 pipe_operators,
+                into,
                 options,
             }
             .into())
@@ -18534,6 +18546,7 @@ impl<'a> Parser<'a> {
                     settings: None,
                     format_clause: None,
                     pipe_operators: vec![],
+                    into: None,
                     options: vec![],
                 }),
                 alias,

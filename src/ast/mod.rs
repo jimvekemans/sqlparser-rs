@@ -162,8 +162,8 @@ pub use singlestore::{
     AlterPipelineOperation, CreatePipeline, LoadDataColumn, LoadDataCompression,
     LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields, LoadDataFormat, LoadDataLines,
     LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, NullDefinedBy,
-    PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, SingleStoreLoadData,
-    SkipErrorKind,
+    PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto,
+    SingleStoreLoadData, SkipErrorKind,
 };
 pub use table_constraints::{
     CheckConstraint, ConstraintUsingIndex, ExcludeConstraint, ExcludeConstraintElement,

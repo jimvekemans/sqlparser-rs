@@ -582,6 +582,7 @@ fn parse_update_set_from() {
                         settings: None,
                         format_clause: None,
                         pipe_operators: vec![],
+                        into: None,
                         options: vec![],
                     }),
                     alias: table_alias(true, "t2"),
@@ -5173,6 +5174,7 @@ fn parse_create_table_as_table() {
         settings: None,
         format_clause: None,
         pipe_operators: vec![],
+        into: None,
         options: vec![],
     });
 
@@ -5200,6 +5202,7 @@ fn parse_create_table_as_table() {
         settings: None,
         format_clause: None,
         pipe_operators: vec![],
+        into: None,
         options: vec![],
     });
 
@@ -7762,6 +7765,7 @@ fn parse_interval_and_or_xor() {
         settings: None,
         format_clause: None,
         pipe_operators: vec![],
+        into: None,
         options: vec![],
     }))];
 
@@ -11293,6 +11297,7 @@ fn parse_merge() {
                         settings: None,
                         format_clause: None,
                         pipe_operators: vec![],
+                        into: None,
                         options: vec![],
                     }),
                     alias: table_alias(true, "stg"),
@@ -13915,6 +13920,7 @@ fn parse_unload() {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
             })),
             to: Ident {
@@ -15563,6 +15569,7 @@ fn test_extract_seconds_ok() {
         settings: None,
         format_clause: None,
         pipe_operators: vec![],
+        into: None,
         options: vec![],
     }))];
 
@@ -18298,6 +18305,7 @@ fn test_select_from_first() {
             settings: None,
             format_clause: None,
             pipe_operators: vec![],
+            into: None,
             options: vec![],
         };
         assert_eq!(expected, ast);

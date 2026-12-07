@@ -66,6 +66,10 @@ pub struct Query {
 
     /// Pipe operator
     pub pipe_operators: Vec<PipeOperator>,
+    /// `INTO` after the rest of the query, before `OPTION`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/select/)
+    pub into: Option<QueryInto>,
     /// Query hints in a trailing `OPTION (name = value, ...)`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/query-data/advanced-query-topics/with-common-table-expressions/)
@@ -102,6 +106,9 @@ impl fmt::Display for Query {
         if let Some(ref for_clause) = self.for_clause {
             f.write_str(" ")?;
             for_clause.fmt(f)?;
+        }
+        if let Some(ref into) = self.into {
+            write!(f, " {into}")?;
         }
         if !self.options.is_empty() {
             write!(f, " OPTION ({})", display_comma_separated(&self.options))?;

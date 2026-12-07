@@ -26,7 +26,7 @@ use crate::{
         LoadDataCompression, LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields, LoadDataFormat,
         LoadDataLines, LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget,
         NullDefinedBy, OnInsert, PipelineOption, PipelineSetting, PipelineStatement,
-        PipelineTarget, SingleStoreLoadData, SkipErrorKind, Statement,
+        PipelineTarget, QueryInto, SingleStoreLoadData, SkipErrorKind, Statement,
     },
     dialect::{BindPlaceholderStyle, Dialect, MySqlDialect},
     keywords::Keyword,
@@ -147,11 +147,12 @@ impl Dialect for SingleStoreDialect {
         MYSQL.supports_user_host_grantee()
     }
 
-    /// `CLUSTER` may name a table, while `OPTION` starts a query's trailing `OPTION (...)`.
+    /// `CLUSTER` may name a table, while `OPTION` and `INTO` start a query's trailing
+    /// `OPTION (...)` and `INTO ...`.
     fn is_table_factor_alias(&self, explicit: bool, kw: &Keyword, parser: &mut Parser) -> bool {
         match kw {
             Keyword::CLUSTER => true,
-            Keyword::OPTION => explicit,
+            Keyword::OPTION | Keyword::INTO => explicit,
             _ => MYSQL.is_table_factor_alias(explicit, kw, parser),
         }
     }
@@ -324,6 +325,10 @@ impl Dialect for SingleStoreDialect {
     }
 
     fn supports_join_with_hints(&self) -> bool {
+        true
+    }
+
+    fn supports_into_after_query(&self) -> bool {
         true
     }
 
@@ -740,6 +745,52 @@ fn parse_load_data_source(parser: &mut Parser) -> Result<LoadDataSource, ParserE
         location,
         config,
         credentials,
+    })
+}
+
+/// Parses what follows the `INTO` that ends a query. A target keyword is a variable
+/// name unless a string (or, after `LINK`, a name and a string) follows it.
+pub(crate) fn parse_query_into(parser: &mut Parser) -> Result<QueryInto, ParserError> {
+    if parser.parse_keyword(Keyword::OUTFILE) {
+        return Ok(QueryInto::Outfile {
+            path: parser.parse_literal_string()?,
+            options: parse_csv_options(parser)?,
+        });
+    }
+    let string_at = |n: usize| {
+        matches!(
+            parser.peek_nth_token_ref(n).token,
+            Token::SingleQuotedString(_)
+        )
+    };
+    let export = match keyword_at(parser, 0) {
+        Keyword::LINK => string_at(2),
+        Keyword::S3
+        | Keyword::GCS
+        | Keyword::AZURE
+        | Keyword::HDFS
+        | Keyword::KAFKA
+        | Keyword::FS => string_at(1),
+        _ => false,
+    };
+    if !export {
+        return Ok(QueryInto::Variables(
+            parser.parse_comma_separated(Parser::parse_expr)?,
+        ));
+    }
+    let target = parse_load_data_source(parser)?;
+    let options = parse_csv_options(parser)?;
+    let parquet = parser.parse_keywords(&[Keyword::FORMAT, Keyword::PARQUET]);
+    let compression = if parser.parse_keywords(&[Keyword::WITH, Keyword::COMPRESSION]) {
+        Some(parser.parse_keyword(Keyword::GZIP))
+    } else {
+        None
+    };
+    Ok(QueryInto::Export {
+        target,
+        options,
+        parquet,
+        compression,
     })
 }
 

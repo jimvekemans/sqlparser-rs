@@ -52,6 +52,7 @@ pub use self::mysql::MySqlDialect;
 pub use self::oracle::OracleDialect;
 pub use self::postgresql::PostgreSqlDialect;
 pub use self::redshift::RedshiftSqlDialect;
+pub(crate) use self::singlestore::parse_query_into;
 pub use self::singlestore::SingleStoreDialect;
 pub use self::snowflake::parse_snowflake_stage_name;
 pub use self::snowflake::SnowflakeDialect;
@@ -1551,6 +1552,14 @@ pub trait Dialect: Debug + Any {
     /// relation, as in `LEFT JOIN WITH (partition_left = (a.x), partition_right = (b.x)) t b`
     /// (SingleStore).
     fn supports_join_with_hints(&self) -> bool {
+        false
+    }
+
+    /// Returns true if a query may end with `INTO` variables, a file or an export
+    /// target, after `LIMIT` and `FOR UPDATE`, as in `SELECT a FROM t INTO @v`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-manipulation-language-dml/select/)
+    fn supports_into_after_query(&self) -> bool {
         false
     }
 

@@ -2803,6 +2803,7 @@ fn test_export_data() {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
             })
         })
@@ -2912,6 +2913,7 @@ fn test_export_data() {
                 settings: None,
                 format_clause: None,
                 pipe_operators: vec![],
+                into: None,
                 options: vec![],
             })
         })

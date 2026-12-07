@@ -835,6 +835,7 @@ define_keywords!(
     OTP,
     OUT,
     OUTER,
+    OUTFILE,
     OUTPUT,
     OUTPUTFORMAT,
     OUT_OF_ORDER,
