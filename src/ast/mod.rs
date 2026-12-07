@@ -4678,6 +4678,10 @@ pub enum Statement {
         default_charset: Option<String>,
         /// Optional default collation (MySQL).
         default_collation: Option<String>,
+        /// `PARTITIONS <n>`
+        ///
+        /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-database/)
+        partitions: Option<u64>,
         /// Optional catalog sync identifier.
         catalog_sync: Option<String>,
         /// Catalog sync namespace mode.
@@ -5638,6 +5642,7 @@ impl fmt::Display for Statement {
                 comment,
                 default_charset,
                 default_collation,
+                partitions,
                 catalog_sync,
                 catalog_sync_namespace_mode,
                 catalog_sync_namespace_flatten_delimiter,
@@ -5703,6 +5708,10 @@ impl fmt::Display for Statement {
 
                 if let Some(collation) = default_collation {
                     write!(f, " DEFAULT COLLATE {collation}")?;
+                }
+
+                if let Some(partitions) = partitions {
+                    write!(f, " PARTITIONS {partitions}")?;
                 }
 
                 if let Some(sync) = catalog_sync {

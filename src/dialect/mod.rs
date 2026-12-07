@@ -1555,6 +1555,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `CREATE DATABASE` takes `PARTITIONS [=] <n>`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-database/)
+    fn supports_create_database_partitions(&self) -> bool {
+        false
+    }
+
     /// Returns true if a query may end with `INTO` variables, a file or an export
     /// target, after `LIMIT` and `FOR UPDATE`, as in `SELECT a FROM t INTO @v`.
     ///

@@ -93,6 +93,8 @@ pub struct CreateDatabaseBuilder {
     ///
     /// <https://dev.mysql.com/doc/refman/8.4/en/create-database.html>
     pub default_collation: Option<String>,
+    /// The number of partitions (SingleStore).
+    pub partitions: Option<u64>,
     /// Optional catalog sync configuration.
     pub catalog_sync: Option<String>,
     /// Optional catalog sync namespace mode.
@@ -130,6 +132,7 @@ impl CreateDatabaseBuilder {
             comment: None,
             default_charset: None,
             default_collation: None,
+            partitions: None,
             catalog_sync: None,
             catalog_sync_namespace_mode: None,
             catalog_sync_namespace_flatten_delimiter: None,
@@ -240,6 +243,12 @@ impl CreateDatabaseBuilder {
         self
     }
 
+    /// Set the number of partitions.
+    pub fn partitions(mut self, partitions: Option<u64>) -> Self {
+        self.partitions = partitions;
+        self
+    }
+
     /// Set the catalog sync for the database.
     pub fn catalog_sync(mut self, catalog_sync: Option<String>) -> Self {
         self.catalog_sync = catalog_sync;
@@ -296,6 +305,7 @@ impl CreateDatabaseBuilder {
             comment: self.comment,
             default_charset: self.default_charset,
             default_collation: self.default_collation,
+            partitions: self.partitions,
             catalog_sync: self.catalog_sync,
             catalog_sync_namespace_mode: self.catalog_sync_namespace_mode,
             catalog_sync_namespace_flatten_delimiter: self.catalog_sync_namespace_flatten_delimiter,
@@ -328,6 +338,7 @@ impl TryFrom<Statement> for CreateDatabaseBuilder {
                 comment,
                 default_charset,
                 default_collation,
+                partitions,
                 catalog_sync,
                 catalog_sync_namespace_mode,
                 catalog_sync_namespace_flatten_delimiter,
@@ -351,6 +362,7 @@ impl TryFrom<Statement> for CreateDatabaseBuilder {
                 comment,
                 default_charset,
                 default_collation,
+                partitions,
                 catalog_sync,
                 catalog_sync_namespace_mode,
                 catalog_sync_namespace_flatten_delimiter,

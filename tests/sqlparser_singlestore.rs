@@ -3071,7 +3071,6 @@ fn statements_not_implemented() {
     for sql in [
         "ANALYZE TABLE s COLUMNS a, b ENABLE",
         "DROP TABLE IF EXISTS t FORCE",
-        "CREATE DATABASE IF NOT EXISTS d PARTITIONS 2",
         "SHOW CREATE AGGREGATE agg1",
         "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s",
     ] {
@@ -3619,5 +3618,34 @@ fn profile() {
     }
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("PROFILE SELECT 1")
+        .unwrap_err();
+}
+
+#[test]
+fn create_database_partitions() {
+    for sql in [
+        "CREATE DATABASE d PARTITIONS 4",
+        "CREATE DATABASE IF NOT EXISTS d DEFAULT CHARACTER SET utf8mb4 PARTITIONS 2",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    singlestore().one_statement_parses_to(
+        "CREATE DATABASE d PARTITIONS = 2 DEFAULT CHARSET utf8mb4",
+        "CREATE DATABASE d DEFAULT CHARACTER SET utf8mb4 PARTITIONS 2",
+    );
+    match singlestore().verified_stmt("CREATE DATABASE d PARTITIONS 8") {
+        Statement::CreateDatabase { partitions, .. } => assert_eq!(partitions, Some(8)),
+        other => panic!("expected CREATE DATABASE, got {other:?}"),
+    }
+
+    for sql in [
+        "CREATE DATABASE d PARTITIONS",
+        "CREATE DATABASE d PARTITIONS 'x'",
+        "CREATE DATABASE d PARTITIONS 2 PARTITIONS 2",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("CREATE DATABASE d PARTITIONS 2")
         .unwrap_err();
 }

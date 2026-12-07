@@ -6159,7 +6159,16 @@ impl<'a> Parser<'a> {
         // <https://dev.mysql.com/doc/refman/8.4/en/create-database.html>
         let mut default_charset = None;
         let mut default_collation = None;
+        let mut partitions = None;
         loop {
+            if partitions.is_none()
+                && self.dialect.supports_create_database_partitions()
+                && self.parse_keyword(Keyword::PARTITIONS)
+            {
+                let _ = self.consume_token(&Token::Eq);
+                partitions = Some(self.parse_literal_uint()?);
+                continue;
+            }
             let has_default = self.parse_keyword(Keyword::DEFAULT);
             if default_charset.is_none() && self.parse_keywords(&[Keyword::CHARACTER, Keyword::SET])
                 || self.parse_keyword(Keyword::CHARSET)
@@ -6196,6 +6205,7 @@ impl<'a> Parser<'a> {
             comment: None,
             default_charset,
             default_collation,
+            partitions,
             catalog_sync: None,
             catalog_sync_namespace_mode: None,
             catalog_sync_namespace_flatten_delimiter: None,
