@@ -351,6 +351,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_drop_tables_keyword(&self) -> bool {
+        true
+    }
+
     fn supports_rename_table_without_to(&self) -> bool {
         true
     }

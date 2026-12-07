@@ -8437,7 +8437,9 @@ impl<'a> Parser<'a> {
         let persistent = dialect_of!(self is DuckDbDialect)
             && self.parse_one_of_keywords(&[Keyword::PERSISTENT]).is_some();
 
-        let object_type = if self.parse_keyword(Keyword::TABLE) {
+        let object_type = if self.parse_keyword(Keyword::TABLE)
+            || (self.dialect.supports_drop_tables_keyword() && self.parse_keyword(Keyword::TABLES))
+        {
             ObjectType::Table
         } else if self.parse_keywords(&[Keyword::FOREIGN, Keyword::TABLE]) {
             ObjectType::ForeignTable

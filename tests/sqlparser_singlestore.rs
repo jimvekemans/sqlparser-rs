@@ -3949,3 +3949,14 @@ fn alter_table_engine() {
         .parse_sql_statements("ALTER TABLE t ENGINE =")
         .unwrap_err();
 }
+
+#[test]
+fn drop_tables() {
+    singlestore().one_statement_parses_to("DROP TABLES IF EXISTS t", "DROP TABLE IF EXISTS t");
+    singlestore()
+        .parse_sql_statements("DROP TABLES")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("DROP TABLES t")
+        .unwrap_err();
+}

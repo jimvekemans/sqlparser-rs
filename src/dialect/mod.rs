@@ -1571,6 +1571,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `DROP TABLES` may stand for `DROP TABLE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/drop-table/)
+    fn supports_drop_tables_keyword(&self) -> bool {
+        false
+    }
+
     /// Returns true if `ALTER TABLE ... RENAME <name>` renames the table without `TO`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/)
