@@ -2646,6 +2646,10 @@ impl fmt::Display for AddDropSync {
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 /// Object kinds supported by `SHOW CREATE` statements.
 pub enum ShowCreateObject {
+    /// An aggregate function for `SHOW CREATE AGGREGATE`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/show-commands/show-create-aggregate/)
+    Aggregate,
     /// An event object for `SHOW CREATE EVENT`.
     Event,
     /// A function object for `SHOW CREATE FUNCTION`.
@@ -2663,6 +2667,7 @@ pub enum ShowCreateObject {
 impl fmt::Display for ShowCreateObject {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            ShowCreateObject::Aggregate => f.write_str("AGGREGATE"),
             ShowCreateObject::Event => f.write_str("EVENT"),
             ShowCreateObject::Function => f.write_str("FUNCTION"),
             ShowCreateObject::Procedure => f.write_str("PROCEDURE"),

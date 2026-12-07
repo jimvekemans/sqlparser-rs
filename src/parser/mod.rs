@@ -17996,6 +17996,12 @@ impl<'a> Parser<'a> {
 
     /// Parse `SHOW CREATE <object>` returning the corresponding `ShowCreate` statement.
     pub fn parse_show_create(&mut self) -> Result<Statement, ParserError> {
+        if self.dialect.supports_show_create_aggregate() && self.parse_keyword(Keyword::AGGREGATE) {
+            return Ok(Statement::ShowCreate {
+                obj_type: ShowCreateObject::Aggregate,
+                obj_name: self.parse_object_name(false)?,
+            });
+        }
         let obj_type = match self.expect_one_of_keywords(&[
             Keyword::TABLE,
             Keyword::TRIGGER,

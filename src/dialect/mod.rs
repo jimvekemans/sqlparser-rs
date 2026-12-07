@@ -1563,6 +1563,13 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if the dialect supports `SHOW CREATE AGGREGATE <name>`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/show-commands/show-create-aggregate/)
+    fn supports_show_create_aggregate(&self) -> bool {
+        false
+    }
+
     /// Returns true if `DROP TABLE` and `DROP DATABASE` may end with `FORCE`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/drop-table/)

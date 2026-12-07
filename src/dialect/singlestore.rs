@@ -336,6 +336,10 @@ impl Dialect for SingleStoreDialect {
         true
     }
 
+    fn supports_show_create_aggregate(&self) -> bool {
+        true
+    }
+
     fn supports_drop_force(&self) -> bool {
         true
     }
