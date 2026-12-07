@@ -11931,6 +11931,16 @@ impl<'a> Parser<'a> {
                 } else {
                     let column_keyword = self.parse_keyword(Keyword::COLUMN);
 
+                    if self.dialect.supports_add_column_list() && self.consume_token(&Token::LParen)
+                    {
+                        let column_defs = self.parse_comma_separated(Parser::parse_column_def)?;
+                        self.expect_token(&Token::RParen)?;
+                        return Ok(AlterTableOperation::AddColumns {
+                            column_keyword,
+                            column_defs,
+                        });
+                    }
+
                     let if_not_exists = if self.dialect.supports_add_column_if_not_exists() {
                         self.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS])
                             || if_not_exists

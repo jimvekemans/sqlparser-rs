@@ -1571,6 +1571,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `ALTER TABLE` may add several columns in parentheses, as in
+    /// `ALTER TABLE t ADD (a INT, b INT)`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/)
+    fn supports_add_column_list(&self) -> bool {
+        false
+    }
+
     /// Returns true if a column definition may write `CHARSET <name>` for
     /// `CHARACTER SET <name>`, as in `CREATE TABLE t (b TEXT CHARSET latin1)`.
     ///

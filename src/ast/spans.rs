@@ -1275,6 +1275,10 @@ impl Spanned for AlterTableOperation {
                 column_def,
                 column_position: _,
             } => column_def.span(),
+            AlterTableOperation::AddColumns {
+                column_keyword: _,
+                column_defs,
+            } => union_spans(column_defs.iter().map(|column| column.span())),
             AlterTableOperation::AddProjection {
                 if_not_exists: _,
                 name,

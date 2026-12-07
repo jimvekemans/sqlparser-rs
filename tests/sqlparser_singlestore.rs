@@ -3850,3 +3850,28 @@ fn charset_column_option() {
         .parse_sql_statements("CREATE TABLE t (b TEXT CHARSET latin1)")
         .unwrap_err();
 }
+
+#[test]
+fn alter_table_add_column_list() {
+    for sql in [
+        "ALTER TABLE t ADD (c4 INT, c5 INT)",
+        "ALTER TABLE t ADD COLUMN (c4 INT NOT NULL DEFAULT 0)",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    match singlestore().verified_stmt("ALTER TABLE t ADD (a INT, b TEXT)") {
+        Statement::AlterTable(AlterTable { operations, .. }) => match &operations[0] {
+            AlterTableOperation::AddColumns { column_defs, .. } => {
+                assert_eq!(column_defs.len(), 2)
+            }
+            other => panic!("expected ADD (...), got {other:?}"),
+        },
+        other => panic!("expected ALTER TABLE, got {other:?}"),
+    }
+    for sql in ["ALTER TABLE t ADD ()", "ALTER TABLE t ADD (a INT"] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
+        .parse_sql_statements("ALTER TABLE t ADD (a INT, b INT)")
+        .unwrap_err();
+}
