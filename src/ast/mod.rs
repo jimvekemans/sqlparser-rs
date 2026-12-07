@@ -159,7 +159,7 @@ pub use routine::{
     RoutineTypeKind, VariableDeclaration, VariableDefault,
 };
 pub use singlestore::{
-    AlterPipelineOperation, CreatePipeline, LoadDataColumn, LoadDataCompression,
+    AlterPipelineOperation, AnalyzeHistograms, CreatePipeline, LoadDataColumn, LoadDataCompression,
     LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields, LoadDataFormat, LoadDataLines,
     LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, NullDefinedBy,
     PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto,
@@ -3698,6 +3698,10 @@ pub struct Analyze {
     pub compute_statistics: bool,
     /// Whether the `TABLE` keyword was present.
     pub has_table_keyword: bool,
+    /// `COLUMNS ... {ENABLE | DISABLE}` or `DROP`
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/analyze/)
+    pub histograms: Option<AnalyzeHistograms>,
 }
 
 impl fmt::Display for Analyze {
@@ -3708,6 +3712,9 @@ impl fmt::Display for Analyze {
                 write!(f, " TABLE")?;
             }
             write!(f, " {table_name}")?;
+        }
+        if let Some(ref histograms) = self.histograms {
+            write!(f, " {histograms}")?;
         }
         if !self.for_columns && !self.columns.is_empty() {
             write!(f, " ({})", display_comma_separated(&self.columns))?;

@@ -1555,6 +1555,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `ANALYZE TABLE <name>` may go on with `COLUMNS ... {ENABLE | DISABLE}`
+    /// or `DROP`, which manage the table's histograms.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/analyze/)
+    fn supports_analyze_histograms(&self) -> bool {
+        false
+    }
+
     /// Returns true if `CREATE DATABASE` takes `PARTITIONS [=] <n>`.
     ///
     /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-database/)

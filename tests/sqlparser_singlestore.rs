@@ -18,14 +18,14 @@
 //! Test SQL syntax, specific to [sqlparser::dialect::SingleStoreDialect].
 
 use sqlparser::ast::{
-    AlterPipelineOperation, AlterTable, AlterTableOperation, AlterTableType, ArrayElemTypeDef,
-    BinaryOperator, CastKind, ColumnOption, CreatePipeline, CreateTable, CreateTableOptions,
-    DataType, DescribeAlias, Expr, Ident, IndexOption, IndexType, JoinOperator, JsonKeyAccessKind,
-    LoadDataColumn, LoadDataCompression, LoadDataErrorMode, LoadDataFormat, LoadDataPath,
-    LoadDataSource, LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode, OrderBySort,
-    PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto, SelectItem,
-    SetExpr, Setting, SingleStoreKey, SingleStoreLoadData, SkipErrorKind, SqlOption, Statement,
-    TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
+    AlterPipelineOperation, AlterTable, AlterTableOperation, AlterTableType, AnalyzeHistograms,
+    ArrayElemTypeDef, BinaryOperator, CastKind, ColumnOption, CreatePipeline, CreateTable,
+    CreateTableOptions, DataType, DescribeAlias, Expr, Ident, IndexOption, IndexType, JoinOperator,
+    JsonKeyAccessKind, LoadDataColumn, LoadDataCompression, LoadDataErrorMode, LoadDataFormat,
+    LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode,
+    OrderBySort, PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto,
+    SelectItem, SetExpr, Setting, SingleStoreKey, SingleStoreLoadData, SkipErrorKind, SqlOption,
+    Statement, TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3069,7 +3069,6 @@ fn truncated_procedures_never_panic() {
 #[ignore = "valid on SingleStore: statement forms that are not implemented"]
 fn statements_not_implemented() {
     for sql in [
-        "ANALYZE TABLE s COLUMNS a, b ENABLE",
         "DROP TABLE IF EXISTS t FORCE",
         "SHOW CREATE AGGREGATE agg1",
         "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s",
@@ -3647,5 +3646,41 @@ fn create_database_partitions() {
     }
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("CREATE DATABASE d PARTITIONS 2")
+        .unwrap_err();
+}
+
+#[test]
+fn analyze_table_histograms() {
+    for sql in [
+        "ANALYZE TABLE s",
+        "ANALYZE TABLE s COLUMNS a, b ENABLE",
+        "ANALYZE TABLE s COLUMNS ALL ENABLE",
+        "ANALYZE TABLE s COLUMNS c DISABLE",
+        "ANALYZE TABLE s COLUMNS ALL DISABLE",
+        "ANALYZE TABLE s DROP",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    match singlestore().verified_stmt("ANALYZE TABLE s COLUMNS a ENABLE") {
+        Statement::Analyze(analyze) => assert_eq!(
+            analyze.histograms,
+            Some(AnalyzeHistograms::Columns {
+                columns: vec![Ident::new("a")],
+                enable: true
+            })
+        ),
+        other => panic!("expected ANALYZE, got {other:?}"),
+    }
+
+    for sql in [
+        "ANALYZE TABLE s COLUMNS",
+        "ANALYZE TABLE s COLUMNS a",
+        "ANALYZE TABLE s COLUMNS ALL a ENABLE",
+        "ANALYZE TABLE s DROP COLUMNS",
+    ] {
+        assert!(singlestore().parse_sql_statements(sql).is_err(), "{sql}");
+    }
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("ANALYZE TABLE s DROP")
         .unwrap_err();
 }

@@ -1308,6 +1308,11 @@ impl<'a> Parser<'a> {
         let mut partitions = None;
         let mut compute_statistics = false;
         let mut columns = vec![];
+        let histograms = if table_name.is_some() && self.dialect.supports_analyze_histograms() {
+            self.parse_analyze_histograms()?
+        } else {
+            None
+        };
 
         // PostgreSQL syntax: ANALYZE t (col1, col2)
         if table_name.is_some() && self.consume_token(&Token::LParen) {
@@ -1360,6 +1365,7 @@ impl<'a> Parser<'a> {
             cache_metadata,
             noscan,
             compute_statistics,
+            histograms,
         })
     }
 
@@ -7227,6 +7233,25 @@ impl<'a> Parser<'a> {
         } else {
             Ok(AnalyzeFormatKind::Keyword(self.parse_analyze_format()?))
         }
+    }
+
+    /// Parses `COLUMNS {<column>, ... | ALL} {ENABLE | DISABLE}` or `DROP` after
+    /// `ANALYZE TABLE <name>`.
+    fn parse_analyze_histograms(&mut self) -> Result<Option<AnalyzeHistograms>, ParserError> {
+        if self.parse_keyword(Keyword::DROP) {
+            return Ok(Some(AnalyzeHistograms::Drop));
+        }
+        if !self.parse_keyword(Keyword::COLUMNS) {
+            return Ok(None);
+        }
+        let columns = if self.parse_keyword(Keyword::ALL) {
+            vec![]
+        } else {
+            self.parse_comma_separated(|parser| parser.parse_identifier())?
+        };
+        let enable =
+            self.expect_one_of_keywords(&[Keyword::ENABLE, Keyword::DISABLE])? == Keyword::ENABLE;
+        Ok(Some(AnalyzeHistograms::Columns { columns, enable }))
     }
 
     /// Parse an `ANALYZE FORMAT`.
