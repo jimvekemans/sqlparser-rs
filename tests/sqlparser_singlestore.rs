@@ -22,9 +22,9 @@ use sqlparser::ast::{
     ArrayElemTypeDef, BinaryOperator, CastKind, ColumnOption, CreatePipeline, CreateTable,
     CreateTableOptions, DataType, DescribeAlias, Expr, Ident, IndexOption, IndexType, JoinOperator,
     JsonKeyAccessKind, LoadDataColumn, LoadDataCompression, LoadDataErrorMode, LoadDataFormat,
-    LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode,
-    OrderBySort, PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto,
-    SelectItem, SetExpr, Setting, ShowCreateObject, SingleStoreKey, SingleStoreLoadData,
+    LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, LockType, OnInsert,
+    OptimizeMode, OrderBySort, PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget,
+    QueryInto, SelectItem, SetExpr, Setting, ShowCreateObject, SingleStoreKey, SingleStoreLoadData,
     SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
@@ -3768,5 +3768,29 @@ fn mod_operator() {
         .unwrap_err();
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("SELECT a MOD 2 FROM s")
+        .unwrap_err();
+}
+
+#[test]
+fn lock_in_share_mode() {
+    for sql in [
+        "SELECT a FROM s LOCK IN SHARE MODE",
+        "SELECT a FROM s WHERE a = 1 ORDER BY a LIMIT 1 LOCK IN SHARE MODE",
+        "SELECT a FROM s LIMIT 1 LOCK IN SHARE MODE INTO @v",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    let query = singlestore().verified_query("SELECT a FROM s LOCK IN SHARE MODE");
+    assert_eq!(query.locks.len(), 1);
+    assert_eq!(query.locks[0].lock_type, LockType::ShareMode);
+
+    for sql in [
+        "SELECT a FROM s LOCK IN SHARE",
+        "SELECT a FROM s LOCK IN MODE",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("SELECT a FROM s LOCK IN SHARE MODE")
         .unwrap_err();
 }

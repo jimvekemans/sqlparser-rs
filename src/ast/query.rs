@@ -3701,7 +3701,11 @@ pub struct LockClause {
 
 impl fmt::Display for LockClause {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "FOR {}", self.lock_type)?;
+        if self.lock_type == LockType::ShareMode {
+            write!(f, "LOCK IN {}", self.lock_type)?;
+        } else {
+            write!(f, "FOR {}", self.lock_type)?;
+        }
         if let Some(ref of) = self.of {
             write!(f, " OF {of}")?;
         }
@@ -3725,6 +3729,8 @@ pub enum LockType {
     NoKeyUpdate,
     /// `KEY SHARE` lock (PostgreSQL).
     KeyShare,
+    /// `LOCK IN SHARE MODE` (MySQL, SingleStore).
+    ShareMode,
 }
 
 impl fmt::Display for LockType {
@@ -3734,6 +3740,7 @@ impl fmt::Display for LockType {
             LockType::Update => "UPDATE",
             LockType::NoKeyUpdate => "NO KEY UPDATE",
             LockType::KeyShare => "KEY SHARE",
+            LockType::ShareMode => "SHARE MODE",
         };
         write!(f, "{select_lock}")
     }

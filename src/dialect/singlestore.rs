@@ -162,12 +162,12 @@ impl Dialect for SingleStoreDialect {
         MYSQL.supports_user_host_grantee()
     }
 
-    /// `CLUSTER` may name a table, while `OPTION` and `INTO` start a query's trailing
-    /// `OPTION (...)` and `INTO ...`.
+    /// `CLUSTER` may name a table, while `OPTION`, `INTO` and `LOCK` start a query's
+    /// trailing `OPTION (...)`, `INTO ...` and `LOCK IN SHARE MODE`.
     fn is_table_factor_alias(&self, explicit: bool, kw: &Keyword, parser: &mut Parser) -> bool {
         match kw {
             Keyword::CLUSTER => true,
-            Keyword::OPTION | Keyword::INTO => explicit,
+            Keyword::OPTION | Keyword::INTO | Keyword::LOCK => explicit,
             _ => MYSQL.is_table_factor_alias(explicit, kw, parser),
         }
     }
@@ -348,6 +348,10 @@ impl Dialect for SingleStoreDialect {
     }
 
     fn supports_analyze_histograms(&self) -> bool {
+        true
+    }
+
+    fn supports_lock_in_share_mode(&self) -> bool {
         true
     }
 
