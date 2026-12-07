@@ -22,11 +22,12 @@ use alloc::{string::String, vec::Vec};
 
 use crate::{
     ast::{
-        AlterPipelineOperation, Assignment, ColumnOption, CreatePipeline, Expr, LoadDataColumn,
-        LoadDataCompression, LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields, LoadDataFormat,
-        LoadDataLines, LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget,
-        NullDefinedBy, OnInsert, PipelineOption, PipelineSetting, PipelineStatement,
-        PipelineTarget, QueryInto, SingleStoreLoadData, SkipErrorKind, Statement,
+        AlterPipelineOperation, Assignment, ColumnOption, CreatePipeline, DescribeAlias, Expr,
+        LoadDataColumn, LoadDataCompression, LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields,
+        LoadDataFormat, LoadDataLines, LoadDataPath, LoadDataSource, LoadDataSourceKind,
+        LoadDataTarget, NullDefinedBy, OnInsert, PipelineOption, PipelineSetting,
+        PipelineStatement, PipelineTarget, QueryInto, SingleStoreLoadData, SkipErrorKind,
+        Statement,
     },
     dialect::{BindPlaceholderStyle, Dialect, MySqlDialect},
     keywords::Keyword,
@@ -123,6 +124,9 @@ impl Dialect for SingleStoreDialect {
         }
         if let Some(statement) = parse_pipeline_or_load_data(parser) {
             return Some(statement);
+        }
+        if parser.parse_keyword(Keyword::PROFILE) {
+            return Some(parse_profile(parser));
         }
         MYSQL.parse_statement(parser)
     }
@@ -365,6 +369,21 @@ impl Dialect for SingleStoreDialect {
         let tokens = words.iter().copied().map(Token::make_keyword).collect();
         Ok(Some(Ok(Some(ColumnOption::DialectSpecific(tokens)))))
     }
+}
+
+/// Parses the statement after `PROFILE`.
+fn parse_profile(parser: &mut Parser) -> Result<Statement, ParserError> {
+    let statement = parser.parse_statement()?;
+    Ok(Statement::Explain {
+        describe_alias: DescribeAlias::Profile,
+        analyze: false,
+        verbose: false,
+        query_plan: false,
+        estimate: false,
+        statement: Box::new(statement),
+        format: None,
+        options: None,
+    })
 }
 
 fn keyword_at(parser: &Parser, n: usize) -> Keyword {
