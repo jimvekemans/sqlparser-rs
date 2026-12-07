@@ -3900,3 +3900,18 @@ fn alter_table_change_column_name_only() {
         .parse_sql_statements("ALTER TABLE t CHANGE c c_renamed")
         .unwrap_err();
 }
+
+#[test]
+fn alter_table_drop_key() {
+    singlestore().one_statement_parses_to(
+        "ALTER TABLE t DROP KEY idx_c",
+        "ALTER TABLE t DROP INDEX idx_c",
+    );
+    singlestore().verified_stmt("ALTER TABLE t DROP PRIMARY KEY");
+    singlestore()
+        .parse_sql_statements("ALTER TABLE t DROP KEY")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
+        .parse_sql_statements("ALTER TABLE t DROP KEY idx_c")
+        .unwrap_err();
+}

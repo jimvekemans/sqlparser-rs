@@ -1571,6 +1571,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if `ALTER TABLE ... DROP KEY <name>` drops an index, as
+    /// `DROP INDEX <name>` does.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/alter-table/)
+    fn supports_alter_table_drop_key(&self) -> bool {
+        false
+    }
+
     /// Returns true if `ALTER TABLE ... CHANGE <old> <new>` may leave out the type, which
     /// renames the column only.
     ///

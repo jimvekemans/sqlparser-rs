@@ -12109,7 +12109,10 @@ impl<'a> Parser<'a> {
                     name,
                     drop_behavior,
                 }
-            } else if self.parse_keyword(Keyword::INDEX) {
+            } else if self.parse_keyword(Keyword::INDEX)
+                || (self.dialect.supports_alter_table_drop_key()
+                    && self.parse_keyword(Keyword::KEY))
+            {
                 let name = self.parse_identifier()?;
                 AlterTableOperation::DropIndex { name }
             } else if self.parse_keyword(Keyword::PROJECTION)
