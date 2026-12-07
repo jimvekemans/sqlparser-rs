@@ -1321,6 +1321,7 @@ fn parse_create_routine(parser: &mut Parser) -> Result<CreateRoutine, ParserErro
     } else {
         None
     };
+    let deterministic = parser.parse_keyword(Keyword::DETERMINISTIC);
     let authorize_as = if parser.parse_keywords(&[Keyword::AUTHORIZE, Keyword::AS]) {
         Some(parser.parse_identifier()?)
     } else {
@@ -1359,6 +1360,7 @@ fn parse_create_routine(parser: &mut Parser) -> Result<CreateRoutine, ParserErro
         name,
         params,
         returns,
+        deterministic,
         authorize_as,
         definer,
         body,

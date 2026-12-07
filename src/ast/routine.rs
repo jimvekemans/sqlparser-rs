@@ -131,6 +131,8 @@ pub struct CreateRoutine {
     pub params: Vec<RoutineParam>,
     /// `RETURNS <type>`
     pub returns: Option<RoutineType>,
+    /// Whether `DETERMINISTIC` follows the return type.
+    pub deterministic: bool,
     /// `AUTHORIZE AS {CURRENT_USER | DEFINER}`
     pub authorize_as: Option<Ident>,
     /// `DEFINER = <user>`
@@ -153,6 +155,9 @@ impl fmt::Display for CreateRoutine {
         )?;
         if let Some(returns) = &self.returns {
             write!(f, " RETURNS {returns}")?;
+        }
+        if self.deterministic {
+            write!(f, " DETERMINISTIC")?;
         }
         if let Some(who) = &self.authorize_as {
             write!(f, " AUTHORIZE AS {who}")?;
