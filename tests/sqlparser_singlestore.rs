@@ -24,8 +24,8 @@ use sqlparser::ast::{
     JsonKeyAccessKind, LoadDataColumn, LoadDataCompression, LoadDataErrorMode, LoadDataFormat,
     LoadDataPath, LoadDataSource, LoadDataSourceKind, LoadDataTarget, OnInsert, OptimizeMode,
     OrderBySort, PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto,
-    SelectItem, SetExpr, Setting, SingleStoreKey, SingleStoreLoadData, SkipErrorKind, SqlOption,
-    Statement, TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
+    SelectItem, SetExpr, Setting, ShowCreateObject, SingleStoreKey, SingleStoreLoadData,
+    SkipErrorKind, SqlOption, Statement, TableConstraint, TableFactor, Value, WarmBlobCacheTarget,
 };
 use sqlparser::dialect::HiveDialect;
 use sqlparser::dialect::{
@@ -3068,12 +3068,8 @@ fn truncated_procedures_never_panic() {
 #[test]
 #[ignore = "valid on SingleStore: statement forms that are not implemented"]
 fn statements_not_implemented() {
-    for sql in [
-        "SHOW CREATE AGGREGATE agg1",
-        "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s",
-    ] {
-        singlestore().parse_sql_statements(sql).expect(sql);
-    }
+    let sql = "SELECT (SPLIT(a, '-') :> ARRAY(TEXT NULL))[0] FROM s";
+    singlestore().parse_sql_statements(sql).expect(sql);
 }
 
 #[test]
@@ -3703,5 +3699,27 @@ fn drop_force() {
     }
     TestedDialects::new(vec![Box::new(MySqlDialect {})])
         .parse_sql_statements("DROP TABLE t FORCE")
+        .unwrap_err();
+}
+
+#[test]
+fn show_create_aggregate() {
+    for sql in [
+        "SHOW CREATE AGGREGATE agg_sum",
+        "SHOW CREATE AGGREGATE d.agg_sum",
+    ] {
+        singlestore().verified_stmt(sql);
+    }
+    match singlestore().verified_stmt("SHOW CREATE AGGREGATE agg_sum") {
+        Statement::ShowCreate { obj_type, .. } => {
+            assert_eq!(obj_type, ShowCreateObject::Aggregate)
+        }
+        other => panic!("expected SHOW CREATE, got {other:?}"),
+    }
+    singlestore()
+        .parse_sql_statements("SHOW CREATE AGGREGATE")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(MySqlDialect {})])
+        .parse_sql_statements("SHOW CREATE AGGREGATE agg_sum")
         .unwrap_err();
 }
