@@ -3978,3 +3978,16 @@ fn create_routine_deterministic() {
         )
         .unwrap_err();
 }
+
+#[test]
+fn set_with_colon_equals() {
+    singlestore().one_statement_parses_to("SET @y := 'text'", "SET @y = 'text'");
+    singlestore().one_statement_parses_to(
+        "SET @y := 'text', @z = @x + 1",
+        "SET @y = 'text', @z = @x + 1",
+    );
+    singlestore().parse_sql_statements("SET @y :=").unwrap_err();
+    TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
+        .parse_sql_statements("SET y := 1")
+        .unwrap_err();
+}
