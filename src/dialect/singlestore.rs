@@ -22,14 +22,14 @@ use alloc::{string::String, vec::Vec};
 
 use crate::{
     ast::{
-        AlterPipelineOperation, Assignment, ColumnOption, CreatePipeline, DescribeAlias, Expr,
-        LoadDataColumn, LoadDataCompression, LoadDataCsvOptions, LoadDataErrorMode, LoadDataFields,
-        LoadDataFormat, LoadDataLines, LoadDataPath, LoadDataSource, LoadDataSourceKind,
-        LoadDataTarget, NullDefinedBy, OnInsert, PipelineOption, PipelineSetting,
-        PipelineStatement, PipelineTarget, QueryInto, SingleStoreLoadData, SkipErrorKind,
-        Statement,
+        AlterPipelineOperation, Assignment, BinaryOperator, ColumnOption, CreatePipeline,
+        DescribeAlias, Expr, LoadDataColumn, LoadDataCompression, LoadDataCsvOptions,
+        LoadDataErrorMode, LoadDataFields, LoadDataFormat, LoadDataLines, LoadDataPath,
+        LoadDataSource, LoadDataSourceKind, LoadDataTarget, NullDefinedBy, OnInsert,
+        PipelineOption, PipelineSetting, PipelineStatement, PipelineTarget, QueryInto,
+        SingleStoreLoadData, SkipErrorKind, Statement,
     },
-    dialect::{BindPlaceholderStyle, Dialect, MySqlDialect},
+    dialect::{BindPlaceholderStyle, Dialect, MySqlDialect, Precedence},
     keywords::Keyword,
     parser::{Parser, ParserError},
     tokenizer::Token,
@@ -115,6 +115,17 @@ impl Dialect for SingleStoreDialect {
         expr: &Expr,
         precedence: u8,
     ) -> Option<Result<Expr, ParserError>> {
+        if parser.parse_keyword(Keyword::MOD) {
+            return Some(
+                parser
+                    .parse_subexpr(precedence)
+                    .map(|right| Expr::BinaryOp {
+                        left: Box::new(expr.clone()),
+                        op: BinaryOperator::Modulo,
+                        right: Box::new(right),
+                    }),
+            );
+        }
         MYSQL.parse_infix(parser, expr, precedence)
     }
 
@@ -213,7 +224,11 @@ impl Dialect for SingleStoreDialect {
         MYSQL.supports_double_ampersand_operator()
     }
 
+    /// `MOD` binds as `%` does.
     fn get_next_precedence(&self, parser: &Parser) -> Option<Result<u8, ParserError>> {
+        if keyword_at(parser, 0) == Keyword::MOD {
+            return Some(Ok(self.prec_value(Precedence::MulDivModOp)));
+        }
         MYSQL.get_next_precedence(parser)
     }
 
