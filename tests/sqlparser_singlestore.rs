@@ -3836,3 +3836,17 @@ fn update_of_several_tables() {
         .parse_sql_statements("UPDATE s, r SET s.b = r.v")
         .unwrap_err();
 }
+
+#[test]
+fn charset_column_option() {
+    singlestore().one_statement_parses_to(
+        "CREATE TABLE t (a VARCHAR(10) CHARSET utf8mb4 COLLATE utf8mb4_bin, b TEXT CHARSET latin1)",
+        "CREATE TABLE t (a VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin, b TEXT CHARACTER SET latin1)",
+    );
+    singlestore()
+        .parse_sql_statements("CREATE TABLE t (b TEXT CHARSET)")
+        .unwrap_err();
+    TestedDialects::new(vec![Box::new(PostgreSqlDialect {})])
+        .parse_sql_statements("CREATE TABLE t (b TEXT CHARSET latin1)")
+        .unwrap_err();
+}

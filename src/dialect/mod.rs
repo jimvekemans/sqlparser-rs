@@ -1571,6 +1571,14 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true if a column definition may write `CHARSET <name>` for
+    /// `CHARACTER SET <name>`, as in `CREATE TABLE t (b TEXT CHARSET latin1)`.
+    ///
+    /// [SingleStore](https://docs.singlestore.com/cloud/reference/sql-reference/data-definition-language-ddl/create-table/)
+    fn supports_charset_column_option(&self) -> bool {
+        false
+    }
+
     /// Returns true if `UPDATE` may name several tables, separated by commas, before `SET`,
     /// as in `UPDATE t1, t2 SET t1.a = t2.a WHERE t1.id = t2.id`.
     ///
