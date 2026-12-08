@@ -85,6 +85,14 @@ impl Dialect for SingleStoreDialect {
         MYSQL.supports_string_literal_concatenation()
     }
 
+    fn supports_national_string_literal(&self) -> bool {
+        false
+    }
+
+    fn reads_word_before_string_as_name(&self) -> bool {
+        true
+    }
+
     fn ignores_wildcard_escapes(&self) -> bool {
         MYSQL.ignores_wildcard_escapes()
     }

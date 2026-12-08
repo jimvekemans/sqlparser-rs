@@ -1806,7 +1806,9 @@ impl<'a> Parser<'a> {
             Token::SingleQuotedString(_)
             | Token::DoubleQuotedString(_)
             | Token::HexStringLiteral(_)
-                if w.value.starts_with('_') =>
+                if w.value.starts_with('_')
+                    && (w.value.eq_ignore_ascii_case("_binary")
+                        || !self.dialect.reads_word_before_string_as_name()) =>
             {
                 Ok(Expr::Prefixed {
                     prefix: w.to_ident(w_span),
@@ -1956,6 +1958,9 @@ impl<'a> Parser<'a> {
                         data_type: DataType::Binary(None),
                         format: None,
                     })
+                }
+                _ if parser.dialect.reads_word_before_string_as_name() => {
+                    parser_err!("dummy", loc)
                 }
                 data_type => Ok(Expr::TypedString(TypedString {
                     data_type,

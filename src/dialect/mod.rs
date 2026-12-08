@@ -335,6 +335,14 @@ pub trait Dialect: Debug + Any {
         true
     }
 
+    /// Does a word directly before a string literal name a column, with the string as its alias?
+    ///
+    /// If so, `DATE '2026-01-01'` and `_utf8mb4'x'` are neither a typed literal nor a
+    /// character set introducer. `_binary 'x'` stays an introducer.
+    fn reads_word_before_string_as_name(&self) -> bool {
+        false
+    }
+
     /// Treats literal prefixes immediately after `.` as unquoted identifiers.
     ///
     /// [MySQL](https://dev.mysql.com/doc/refman/8.4/en/identifiers.html),

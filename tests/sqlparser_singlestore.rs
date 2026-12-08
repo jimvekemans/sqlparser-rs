@@ -34,7 +34,7 @@ use sqlparser::dialect::{
     SnowflakeDialect,
 };
 use sqlparser::parser::Parser;
-use sqlparser::tokenizer::Token;
+use sqlparser::tokenizer::{Token, Tokenizer};
 use test_utils::TestedDialects;
 
 mod test_utils;
@@ -4014,4 +4014,129 @@ fn compound_assignment_operators_are_one_word() {
     }
     singlestore()
         .verified_stmt("CREATE OR REPLACE PROCEDURE pp() AS DECLARE x INT = 1; BEGIN x += 1; END");
+}
+
+#[test]
+fn typed_literal_words_are_names_with_a_string_alias() {
+    singlestore().one_statement_parses_to(
+        "SELECT date '2026-01-01', timestamp '2026-01-01 10:00:00', time '10:00:00'",
+        "SELECT date AS '2026-01-01', timestamp AS '2026-01-01 10:00:00', time AS '10:00:00'",
+    );
+    singlestore().one_statement_parses_to(
+        "SELECT DATE'2026-01-01' FROM s",
+        "SELECT DATE AS '2026-01-01' FROM s",
+    );
+
+    let select = singlestore().verified_only_select_with_canonical(
+        "SELECT date '2026-01-01' FROM s",
+        "SELECT date AS '2026-01-01' FROM s",
+    );
+    match &select.projection[0] {
+        SelectItem::ExprWithAlias { expr, alias } => {
+            assert_eq!(*expr, Expr::Identifier(Ident::new("date")));
+            assert_eq!(*alias, Ident::with_quote('\'', "2026-01-01"));
+        }
+        other => panic!("expected an aliased column, got {other:?}"),
+    }
+
+    singlestore().verified_stmt("SELECT date FROM s");
+    singlestore().verified_stmt("SELECT CAST('2026-01-01' AS DATE)");
+    singlestore().verified_stmt("SELECT INTERVAL '1' DAY");
+
+    for sql in [
+        "SELECT * FROM s WHERE d > DATE '2026-01-01'",
+        "SELECT * FROM s WHERE '2021-01-01' > date '2020-01-01'",
+        "SELECT date '2026-01-01' AS x",
+        "SELECT date '2026-01-01' 'x'",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+}
+
+#[test]
+fn prefixed_strings_are_names_with_a_string_alias() {
+    singlestore().one_statement_parses_to("SELECT n'nat'", "SELECT n AS 'nat'");
+    singlestore().one_statement_parses_to("SELECT N'nat' FROM s", "SELECT N AS 'nat' FROM s");
+    singlestore().one_statement_parses_to("SELECT _utf8mb4'x'", "SELECT _utf8mb4 AS 'x'");
+    singlestore().one_statement_parses_to("SELECT _utf8mb4 'x'", "SELECT _utf8mb4 AS 'x'");
+    singlestore().one_statement_parses_to(r#"SELECT _utf8mb4"x""#, r#"SELECT _utf8mb4 AS "x""#);
+
+    let tokens = Tokenizer::new(&SingleStoreDialect {}, "n'x'")
+        .tokenize()
+        .unwrap();
+    assert_eq!(
+        tokens,
+        vec![
+            Token::make_word("n", None),
+            Token::SingleQuotedString("x".into())
+        ]
+    );
+
+    singlestore().one_statement_parses_to(
+        "SELECT x'4142', b'0101', 0x4142",
+        "SELECT X'4142', B'0101', X'4142'",
+    );
+
+    for sql in [
+        "SELECT _utf8mb4 x'41'",
+        "SELECT _utf8mb4'x' COLLATE utf8mb4_bin",
+        "SELECT n'x' 'y'",
+        "SELECT * FROM s WHERE a = _utf8mb4'x'",
+        "SELECT * FROM s WHERE a = n'x'",
+    ] {
+        singlestore().parse_sql_statements(sql).unwrap_err();
+    }
+}
+
+#[test]
+fn binary_introducer() {
+    singlestore().one_statement_parses_to("SELECT _binary'abc'", "SELECT _binary 'abc'");
+    singlestore().verified_stmt("SELECT _binary 'abc'");
+    singlestore().verified_stmt("SELECT * FROM s WHERE a = _binary 'abc'");
+    assert!(matches!(
+        singlestore().verified_expr("_binary 'abc'"),
+        Expr::Prefixed { .. }
+    ));
+}
+
+#[test]
+fn typed_literals_and_prefixed_strings_read_as_before_elsewhere() {
+    let elsewhere =
+        TestedDialects::new(vec![Box::new(MySqlDialect {}), Box::new(GenericDialect {})]);
+    elsewhere.verified_stmt(
+        "SELECT DATE '2026-01-01', TIMESTAMP '2026-01-01 10:00:00', TIME '10:00:00'",
+    );
+    elsewhere.verified_stmt("SELECT * FROM s WHERE d > DATE '2026-01-01'");
+    elsewhere.one_statement_parses_to("SELECT n'nat'", "SELECT N'nat'");
+    elsewhere.verified_stmt("SELECT _utf8mb4 'x'");
+    elsewhere.verified_stmt("SELECT _binary 'x'");
+    elsewhere.verified_stmt("SELECT _utf8mb4 X'41'");
+    elsewhere.verified_stmt("SELECT _utf8mb4 'x' COLLATE utf8mb4_bin");
+
+    assert!(matches!(
+        elsewhere.verified_expr("DATE '2026-01-01'"),
+        Expr::TypedString(_)
+    ));
+    assert!(matches!(
+        elsewhere.verified_expr("_utf8mb4 'x'"),
+        Expr::Prefixed { .. }
+    ));
+    assert_eq!(
+        elsewhere.verified_expr("N'nat'"),
+        Expr::value(Value::NationalStringLiteral("nat".into()))
+    );
+
+    let tokens = Tokenizer::new(&MySqlDialect {}, "n'x'").tokenize().unwrap();
+    assert_eq!(tokens, vec![Token::NationalStringLiteral("x".into())]);
+}
+
+#[test]
+fn dialect_methods_for_words_before_strings() {
+    let d: &dyn Dialect = &SingleStoreDialect {};
+    assert!(d.reads_word_before_string_as_name());
+    assert!(!d.supports_national_string_literal());
+    for other in [&MySqlDialect {} as &dyn Dialect, &GenericDialect {}] {
+        assert!(!other.reads_word_before_string_as_name());
+        assert!(other.supports_national_string_literal());
+    }
 }
