@@ -7149,7 +7149,7 @@ fn parse_literal_string() {
 #[test]
 fn parse_literal_date() {
     let sql = "SELECT DATE '1999-01-01'";
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::Date,
@@ -7166,7 +7166,7 @@ fn parse_literal_date() {
 #[test]
 fn parse_literal_time() {
     let sql = "SELECT TIME '01:23:34'";
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::Time(None, TimezoneInfo::None),
@@ -7183,7 +7183,7 @@ fn parse_literal_time() {
 #[test]
 fn parse_literal_datetime() {
     let sql = "SELECT DATETIME '1999-01-01 01:23:34.45'";
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::Datetime(None),
@@ -7200,7 +7200,7 @@ fn parse_literal_datetime() {
 #[test]
 fn parse_literal_timestamp_without_time_zone() {
     let sql = "SELECT TIMESTAMP '1999-01-01 01:23:34'";
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::Timestamp(None, TimezoneInfo::None),
@@ -7213,13 +7213,13 @@ fn parse_literal_timestamp_without_time_zone() {
         expr_from_projection(only(&select.projection)),
     );
 
-    one_statement_parses_to("SELECT TIMESTAMP '1999-01-01 01:23:34'", sql);
+    typed_literal_dialects().one_statement_parses_to("SELECT TIMESTAMP '1999-01-01 01:23:34'", sql);
 }
 
 #[test]
 fn parse_literal_timestamp_with_time_zone() {
     let sql = "SELECT TIMESTAMPTZ '1999-01-01 01:23:34Z'";
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::Timestamp(None, TimezoneInfo::Tz),
@@ -7232,7 +7232,8 @@ fn parse_literal_timestamp_with_time_zone() {
         expr_from_projection(only(&select.projection)),
     );
 
-    one_statement_parses_to("SELECT TIMESTAMPTZ '1999-01-01 01:23:34Z'", sql);
+    typed_literal_dialects()
+        .one_statement_parses_to("SELECT TIMESTAMPTZ '1999-01-01 01:23:34Z'", sql);
 }
 
 #[test]
@@ -7855,7 +7856,7 @@ fn parse_json_keyword() {
       ]
     }
 }'"#;
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::JSON,
@@ -7893,7 +7894,7 @@ fn parse_json_keyword() {
 
 #[test]
 fn parse_typed_strings() {
-    let expr = verified_expr(r#"JSON '{"foo":"bar"}'"#);
+    let expr = typed_literal_dialects().verified_expr(r#"JSON '{"foo":"bar"}'"#);
     assert_eq!(
         Expr::TypedString(TypedString {
             data_type: DataType::JSON,
@@ -7920,7 +7921,7 @@ fn parse_typed_strings() {
 #[test]
 fn parse_bignumeric_keyword() {
     let sql = r#"SELECT BIGNUMERIC '0'"#;
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::BigNumeric(ExactNumberInfo::None),
@@ -7932,10 +7933,10 @@ fn parse_bignumeric_keyword() {
         }),
         expr_from_projection(only(&select.projection)),
     );
-    verified_stmt("SELECT BIGNUMERIC '0'");
+    typed_literal_dialects().verified_stmt("SELECT BIGNUMERIC '0'");
 
     let sql = r#"SELECT BIGNUMERIC '123456'"#;
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::BigNumeric(ExactNumberInfo::None),
@@ -7947,10 +7948,10 @@ fn parse_bignumeric_keyword() {
         }),
         expr_from_projection(only(&select.projection)),
     );
-    verified_stmt("SELECT BIGNUMERIC '123456'");
+    typed_literal_dialects().verified_stmt("SELECT BIGNUMERIC '123456'");
 
     let sql = r#"SELECT BIGNUMERIC '-3.14'"#;
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::BigNumeric(ExactNumberInfo::None),
@@ -7962,10 +7963,10 @@ fn parse_bignumeric_keyword() {
         }),
         expr_from_projection(only(&select.projection)),
     );
-    verified_stmt("SELECT BIGNUMERIC '-3.14'");
+    typed_literal_dialects().verified_stmt("SELECT BIGNUMERIC '-3.14'");
 
     let sql = r#"SELECT BIGNUMERIC '-0.54321'"#;
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::BigNumeric(ExactNumberInfo::None),
@@ -7977,10 +7978,10 @@ fn parse_bignumeric_keyword() {
         }),
         expr_from_projection(only(&select.projection)),
     );
-    verified_stmt("SELECT BIGNUMERIC '-0.54321'");
+    typed_literal_dialects().verified_stmt("SELECT BIGNUMERIC '-0.54321'");
 
     let sql = r#"SELECT BIGNUMERIC '1.23456e05'"#;
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::BigNumeric(ExactNumberInfo::None),
@@ -7992,10 +7993,10 @@ fn parse_bignumeric_keyword() {
         }),
         expr_from_projection(only(&select.projection)),
     );
-    verified_stmt("SELECT BIGNUMERIC '1.23456e05'");
+    typed_literal_dialects().verified_stmt("SELECT BIGNUMERIC '1.23456e05'");
 
     let sql = r#"SELECT BIGNUMERIC '-9.876e-3'"#;
-    let select = verified_only_select(sql);
+    let select = typed_literal_dialects().verified_only_select(sql);
     assert_eq!(
         &Expr::TypedString(TypedString {
             data_type: DataType::BigNumeric(ExactNumberInfo::None),
@@ -8007,7 +8008,7 @@ fn parse_bignumeric_keyword() {
         }),
         expr_from_projection(only(&select.projection)),
     );
-    verified_stmt("SELECT BIGNUMERIC '-9.876e-3'");
+    typed_literal_dialects().verified_stmt("SELECT BIGNUMERIC '-9.876e-3'");
 }
 
 #[test]
@@ -11829,6 +11830,10 @@ fn verified_query(query: &str) -> Query {
 
 fn verified_only_select(query: &str) -> Select {
     all_dialects().verified_only_select(query)
+}
+
+fn typed_literal_dialects() -> TestedDialects {
+    all_dialects_where(|d| !d.reads_word_before_string_as_name())
 }
 
 fn verified_expr(query: &str) -> Expr {
@@ -17856,7 +17861,7 @@ fn parse_update_from_before_select() {
 }
 #[test]
 fn parse_overlaps() {
-    verified_stmt("SELECT (DATE '2016-01-10', DATE '2016-02-01') OVERLAPS (DATE '2016-01-20', DATE '2016-02-10')");
+    typed_literal_dialects().verified_stmt("SELECT (DATE '2016-01-10', DATE '2016-02-01') OVERLAPS (DATE '2016-01-20', DATE '2016-02-10')");
 }
 
 #[test]
@@ -22584,10 +22589,16 @@ fn parse_qualified_literal_prefix_requires_adjacent_period() {
             "b'01'",
             Token::SingleQuotedByteStringLiteral("01".to_string()),
         ),
-        ("n'nat'", Token::NationalStringLiteral("nat".to_string())),
     ] {
         dialects.tokenizes_to(sql, vec![token]);
     }
+    all_dialects_where(|d| {
+        d.supports_literal_prefix_in_qualified_name() && d.supports_national_string_literal()
+    })
+    .tokenizes_to(
+        "n'nat'",
+        vec![Token::NationalStringLiteral("nat".to_string())],
+    );
 }
 
 #[test]
